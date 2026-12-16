@@ -110,11 +110,19 @@ async function authenticate(request, env) {
   return data.users?.[0]?.localId || null;
 }
 export function normalizePhone(value) {
-  const digits = String(value || "").replace(/[\s()+-]/g, "");
+  const digits = String(value || "").replace(/[\\s()+-]/g, "");
   if (/^0[0-9]{9}$/.test(digits)) return "260" + digits.slice(1);
   if (/^260[0-9]{9}$/.test(digits)) return digits;
   throw new Error("Enter a valid Zambian mobile number.");
 }
+
+async function savedPhoneForUser(env, uid) {
+  const profile = await firestore(env, "users/" + encodeURIComponent(uid));
+  const savedPhone = profile?.fields?.phoneNumber?.stringValue;
+  if (!savedPhone) throw new Error("Add a valid mobile number in your profile before paying.");
+  return normalizePhone(savedPhone);
+}
+
 async function providerFetch(url, options) {
   const response = await fetch(url, options);
   const body = await response.json().catch(() => ({}));
@@ -213,7 +221,7 @@ export default {
         if (!env.FIREBASE_SERVICE_ACCOUNT_JSON || !env.FIREBASE_WEB_API_KEY || missingSecrets.length) {
           return reject("Payment provider configuration is incomplete. No payment request was sent.", 503);
         }
-        const phone = normalizePhone(data.phone);
+        const phone = await savedPhoneForUser(env, uid);
         const requestId = String(data.requestId || "");
         if (!/^[A-Za-z0-9_-]{20,100}$/.test(requestId)) return reject("Invalid payment request.");
         const id = "mm_" + uid + "_" + requestId;
