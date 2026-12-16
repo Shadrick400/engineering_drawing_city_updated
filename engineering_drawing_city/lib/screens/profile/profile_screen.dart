@@ -546,7 +546,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                 });
                 try {
                   final requestId = 'edc_${user.uid}_${DateTime.now().microsecondsSinceEpoch}';
-                  final result = await _callPaymentApi(paymentApiBase, '/payments/initiate', {'provider': provider, 'phone': phone, 'requestId': requestId});
+                  final result = await _callPaymentApi(paymentApiBase, '/payments/initiate', {'provider': provider, 'requestId': requestId});
                   paymentId = result['paymentId']?.toString();
                   if (paymentId == null) throw Exception('Payment request reference was not returned.');
                   setDialogState(() => message = 'Request sent once. Approve the K50 prompt on your phone.');
