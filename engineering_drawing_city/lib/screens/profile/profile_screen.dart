@@ -450,11 +450,17 @@ class _ProfileScreenState extends State<ProfileScreen> {
       );
       return;
     }
+    const paymentApiBase = String.fromEnvironment('EDC_PAYMENT_API_URL');
+    if (paymentApiBase.trim().isEmpty) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Mobile-money checkout is being prepared. No payment has been requested.')),
+      );
+      return;
+    }
     bool requesting = false;
     String? paymentId;
     String message = 'A payment prompt will be sent to your saved mobile number.';
-
-    const paymentApiBase = String.fromEnvironment('EDC_PAYMENT_API_URL');
 
     await showDialog<void>(
       context: context,
@@ -569,10 +575,10 @@ class _ProfileScreenState extends State<ProfileScreen> {
                     requesting = false;
                     message = 'Still pending. Your request was sent only once. Use Check status; do not tap Pay again.';
                   });
-                } catch (_) {
+                } catch (error) {
                   setDialogState(() {
                     requesting = false;
-                    message = 'Payment request could not be confirmed. If a prompt arrived, use Check status and do not pay again.';
+                    message = error.toString().replaceFirst('Exception: ', '');
                   });
                 }
               },
