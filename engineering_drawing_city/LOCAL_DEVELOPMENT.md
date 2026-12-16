@@ -3,7 +3,7 @@
 Run the Flutter web app and local Firebase services together:
 
 ```bash
-./dev-local.sh
+bash dev-local.sh
 ```
 
 Then open:
