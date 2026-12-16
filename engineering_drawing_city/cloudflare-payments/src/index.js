@@ -134,7 +134,8 @@ async function providerFetch(url, options) {
   return { status: response.status, body };
 }
 async function mtnToken(env) {
-  const base = env.MTN_API_BASE || "https://proxy.momoapi.mtn.com";
+  const base = env.MTN_API_BASE;
+  if (!base || String(base).startsWith("SET_")) throw new Error("MTN API base URL is not configured.");
   const basic = btoa(env.MTN_COLLECTION_API_USER + ":" + env.MTN_COLLECTION_API_KEY);
   const result = await providerFetch(base + "/collection/token/", { method: "POST", headers: {
     Authorization: "Basic " + basic, "Ocp-Apim-Subscription-Key": env.MTN_COLLECTION_SUBSCRIPTION_KEY,
@@ -147,7 +148,7 @@ async function startProvider(env, p, phone) {
     const { token, base } = await mtnToken(env);
     const result = await providerFetch(base + "/collection/v1_0/requesttopay", { method: "POST", headers: {
       Authorization: "Bearer " + token, "X-Reference-Id": p.providerReference,
-      "X-Target-Environment": env.MTN_TARGET_ENVIRONMENT || "mtnzambia",
+      "X-Target-Environment": env.MTN_TARGET_ENVIRONMENT,
       "Ocp-Apim-Subscription-Key": env.MTN_COLLECTION_SUBSCRIPTION_KEY, "Content-Type": "application/json",
     }, body: JSON.stringify({ amount: "50", currency: "ZMW", externalId: p.id,
       payer: { partyIdType: "MSISDN", partyId: phone },
@@ -155,7 +156,8 @@ async function startProvider(env, p, phone) {
     if (result.status !== 202) throw new Error("MTN did not accept the payment request");
     return;
   }
-  const base = env.AIRTEL_API_BASE || "https://openapi.airtel.africa";
+  const base = env.AIRTEL_API_BASE;
+  if (!base || String(base).startsWith("SET_")) throw new Error("Airtel API base URL is not configured.");
   const auth = await providerFetch(base + "/auth/oauth2/token", { method: "POST", headers: { "Content-Type": "application/json", Accept: "application/json" },
     body: JSON.stringify({ client_id: env.AIRTEL_CLIENT_ID, client_secret: env.AIRTEL_CLIENT_SECRET, grant_type: "client_credentials" }) });
   if (!auth.body.access_token) throw new Error("Airtel authentication failed");
@@ -170,7 +172,7 @@ async function providerStatus(env, p) {
   if (p.provider === "MTN") {
     const { token, base } = await mtnToken(env);
     return (await providerFetch(base + "/collection/v1_0/requesttopay/" + encodeURIComponent(p.providerReference), {
-      headers: { Authorization: "Bearer " + token, "X-Target-Environment": env.MTN_TARGET_ENVIRONMENT || "mtnzambia", "Ocp-Apim-Subscription-Key": env.MTN_COLLECTION_SUBSCRIPTION_KEY },
+      headers: { Authorization: "Bearer " + token, "X-Target-Environment": env.MTN_TARGET_ENVIRONMENT, "Ocp-Apim-Subscription-Key": env.MTN_COLLECTION_SUBSCRIPTION_KEY },
     })).body;
   }
   const base = env.AIRTEL_API_BASE || "https://openapi.airtel.africa";
@@ -215,8 +217,8 @@ export default {
         const provider = String(data.provider || "").toUpperCase();
         if (!["MTN", "AIRTEL"].includes(provider)) return reject("Select Airtel Money or MTN MoMo.");
         const requiredSecrets = provider === "MTN"
-          ? ["MTN_COLLECTION_SUBSCRIPTION_KEY", "MTN_COLLECTION_API_USER", "MTN_COLLECTION_API_KEY"]
-          : ["AIRTEL_CLIENT_ID", "AIRTEL_CLIENT_SECRET"];
+          ? ["MTN_COLLECTION_SUBSCRIPTION_KEY", "MTN_COLLECTION_API_USER", "MTN_COLLECTION_API_KEY", "MTN_API_BASE", "MTN_TARGET_ENVIRONMENT"]
+          : ["AIRTEL_CLIENT_ID", "AIRTEL_CLIENT_SECRET", "AIRTEL_API_BASE"];
         const missingSecrets = requiredSecrets.filter(key => !env[key] || String(env[key]).startsWith("SET_"));
         if (!env.FIREBASE_SERVICE_ACCOUNT_JSON || !env.FIREBASE_WEB_API_KEY || missingSecrets.length) {
           return reject("Payment provider configuration is incomplete. No payment request was sent.", 503);
