@@ -44,13 +44,13 @@ test("GET is rejected", async () => {
   assert.equal(response.status, 405);
 });
 
-test("payment endpoints require Firebase authentication", async () => {
+test("payment initiation is unavailable until merchant configuration is enabled", async () => {
   const response = await worker.fetch(new Request("https://worker.test/payments/initiate", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ provider: "AIRTEL", phone: "0971234567", requestId: "edc_test_request_1234567890" }),
   }), {});
-  assert.equal(response.status, 401);
+  assert.equal(response.status, 503);
 });
 
 test("CORS preflight allows only an explicitly configured web origin", async () => {
