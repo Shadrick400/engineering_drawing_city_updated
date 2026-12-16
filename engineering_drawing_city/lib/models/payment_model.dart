@@ -1,3 +1,5 @@
+import 'package:cloud_firestore/cloud_firestore.dart';
+
 class PaymentModel {
   final String id;
   final String userId;
@@ -21,6 +23,13 @@ class PaymentModel {
     this.reviewedBy,
   });
 
+  static DateTime? _readDate(dynamic value) {
+    if (value is Timestamp) return value.toDate();
+    if (value is DateTime) return value;
+    if (value is String) return DateTime.tryParse(value);
+    return null;
+  }
+
   factory PaymentModel.fromMap(String id, Map<String, dynamic> data) {
     return PaymentModel(
       id: id,
@@ -29,12 +38,8 @@ class PaymentModel {
       paymentReference: data['paymentReference'] ?? '',
       proofUrl: data['proofUrl'],
       status: data['status'] ?? 'pending',
-      submittedAt: data['submittedAt'] != null
-          ? DateTime.parse(data['submittedAt'])
-          : DateTime.now(),
-      reviewedAt: data['reviewedAt'] != null
-          ? DateTime.parse(data['reviewedAt'])
-          : null,
+      submittedAt: _readDate(data['submittedAt']) ?? DateTime.now(),
+      reviewedAt: _readDate(data['reviewedAt']),
       reviewedBy: data['reviewedBy'],
     );
   }
