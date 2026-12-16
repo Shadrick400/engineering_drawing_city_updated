@@ -1,4 +1,8 @@
+import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_core/firebase_core.dart';
+import 'package:firebase_storage/firebase_storage.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 import 'package:engineering_drawing_city/firebase_options.dart';
@@ -16,14 +20,47 @@ import 'package:engineering_drawing_city/screens/splash/splash_screen.dart';
 import 'package:engineering_drawing_city/screens/video/video_player_screen.dart';
 import 'package:engineering_drawing_city/theme/app_theme.dart';
 
-void main() async {
+const bool _useFirebaseEmulators = bool.fromEnvironment(
+  'USE_FIREBASE_EMULATORS',
+  defaultValue: false,
+);
+
+const String _configuredEmulatorHost = String.fromEnvironment(
+  'FIREBASE_EMULATOR_HOST',
+  defaultValue: '',
+);
+
+String get _firebaseEmulatorHost {
+  if (_configuredEmulatorHost.isNotEmpty) {
+    return _configuredEmulatorHost;
+  }
+  if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
+    // Android Studio's standard Android emulator reaches the host via this IP.
+    return '10.0.2.2';
+  }
+  // Web, Linux desktop and iOS Simulator run on the host machine.
+  return 'localhost';
+}
+
+Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   try {
     await Firebase.initializeApp(
       options: DefaultFirebaseOptions.currentPlatform,
     );
-  } catch (e) {
+
+    if (_useFirebaseEmulators) {
+      final host = _firebaseEmulatorHost;
+      FirebaseAuth.instance.useAuthEmulator(host, 9099);
+      FirebaseFirestore.instance.useFirestoreEmulator(host, 8080);
+      FirebaseStorage.instance.useStorageEmulator(host, 9199);
+      debugPrint('Firebase local emulators enabled at $host');
+    } else {
+      debugPrint('Firebase production configuration selected.');
+    }
+  } catch (e, stackTrace) {
     debugPrint('Firebase initialization notice: $e');
+    debugPrintStack(stackTrace: stackTrace);
   }
   runApp(const EngineeringDrawingCityApp());
 }
@@ -79,7 +116,8 @@ class _EngineeringDrawingCityAppState extends State<EngineeringDrawingCityApp>
             video: VideoModel(
               id: 'vid_01',
               title: 'Drafting Instruments & Drawing Sheet Setup',
-              description: 'Complete breakdown of drafting instruments and standard layout.',
+              description:
+                  'Complete breakdown of drafting instruments and standard layout.',
               youtubeVideoId: 'WkL3SfvWz1U',
               thumbnailUrl: '',
               courseId: 'course_01',
