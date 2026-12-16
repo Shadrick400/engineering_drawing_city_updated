@@ -380,8 +380,9 @@ class _ProfileScreenState extends State<ProfileScreen> {
               ),
               const SizedBox(height: 8),
               const Text(
-                'Pay K50 for 30 days of access. Select your mobile-money network below. '
-                'A payment prompt will be sent to the number saved in your profile.',
+                'Pay K50 for 30 days of access. Choose AIRTEL or MTN below. '
+                'Mobile-money checkout is being prepared and is not live yet. '
+                'No payment will be taken during this stage.',
                 style: TextStyle(fontSize: 12, color: AppTheme.textMuted),
               ),
               const SizedBox(height: 14),
