@@ -52,3 +52,21 @@ test("payment endpoints require Firebase authentication", async () => {
   }), {});
   assert.equal(response.status, 401);
 });
+
+test("CORS preflight allows only an explicitly configured web origin", async () => {
+  const response = await worker.fetch(new Request("https://worker.test/payments/initiate", {
+    method: "OPTIONS",
+    headers: { Origin: "http://localhost:5000" },
+  }), { ALLOWED_ORIGINS: "http://localhost:5000" });
+  assert.equal(response.status, 204);
+  assert.equal(response.headers.get("Access-Control-Allow-Origin"), "http://localhost:5000");
+});
+
+test("CORS rejects an origin that is not on the allow-list", async () => {
+  const response = await worker.fetch(new Request("https://worker.test/payments/initiate", {
+    method: "POST",
+    headers: { Origin: "https://attacker.example", "Content-Type": "application/json" },
+    body: JSON.stringify({}),
+  }), { ALLOWED_ORIGINS: "https://edc.example" });
+  assert.equal(response.status, 403);
+});
