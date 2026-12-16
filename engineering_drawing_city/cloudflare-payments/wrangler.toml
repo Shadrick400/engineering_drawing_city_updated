@@ -1,0 +1,14 @@
+name = "engineering-drawing-city-payments"
+main = "src/index.js"
+compatibility_date = "2026-11-28"
+
+[vars]
+PAYMENTS_ENABLED = "false"
+ALLOWED_ORIGINS = "http://localhost:5000,http://localhost:8080"
+FIREBASE_PROJECT_ID = "engineering-drawing-city-5dd6f"
+
+[[d1_databases]]
+binding = "PAYMENTS"
+database_name = "engineering-drawing-city-payments"
+database_id = "REPLACE_WITH_CREATED_D1_DATABASE_ID"
+migrations_dir = "migrations"

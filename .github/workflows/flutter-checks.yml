@@ -1,0 +1,34 @@
+name: Flutter checks
+
+on:
+  pull_request:
+    paths:
+      - "engineering_drawing_city/**"
+  push:
+    branches:
+      - feature/payments-merchant-ready
+      - main
+    paths:
+      - "engineering_drawing_city/**"
+
+jobs:
+  flutter-analyze:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: engineering_drawing_city
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: "3.50.3"
+          channel: stable
+          cache: true
+      - name: Install dependencies
+        run: flutter pub get
+      - name: Analyze Flutter project
+        run: flutter analyze --no-fatal-infos
+      - name: Build Flutter web release
+        run: flutter build web --release
