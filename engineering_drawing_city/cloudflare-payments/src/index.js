@@ -175,7 +175,8 @@ async function providerStatus(env, p) {
       headers: { Authorization: "Bearer " + token, "X-Target-Environment": env.MTN_TARGET_ENVIRONMENT, "Ocp-Apim-Subscription-Key": env.MTN_COLLECTION_SUBSCRIPTION_KEY },
     })).body;
   }
-  const base = env.AIRTEL_API_BASE || "https://openapi.airtel.africa";
+  const base = env.AIRTEL_API_BASE;
+  if (!base || String(base).startsWith("SET_")) throw new Error("Airtel API base URL is not configured.");
   const auth = await providerFetch(base + "/auth/oauth2/token", { method: "POST", headers: { "Content-Type": "application/json", Accept: "application/json" },
     body: JSON.stringify({ client_id: env.AIRTEL_CLIENT_ID, client_secret: env.AIRTEL_CLIENT_SECRET, grant_type: "client_credentials" }) });
   const body = (await providerFetch(base + "/standard/v1/payments/" + encodeURIComponent(p.providerReference), {
