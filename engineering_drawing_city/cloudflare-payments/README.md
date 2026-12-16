@@ -14,23 +14,26 @@ This is a **development foundation**, not a live collection service. Payments ar
 
 For an API-based wallet prompt, the backend needs approved merchant collection credentials issued by the provider. It does not use a personal wallet number as a hidden destination. We will leave credential placeholders below until EDC is registered and approved.
 
-### MTN secrets
+### MTN credentials and environment
 
 - `MTN_COLLECTION_SUBSCRIPTION_KEY`
 - `MTN_COLLECTION_API_USER`
 - `MTN_COLLECTION_API_KEY`
+- `MTN_API_BASE` (exact sandbox or production host issued/confirmed by MTN)
+- `MTN_TARGET_ENVIRONMENT` (for example `sandbox` during tests or `mtnzambia` for approved Zambia production)
 
-### Airtel secrets
+### Airtel credentials and environment
 
 - `AIRTEL_CLIENT_ID`
 - `AIRTEL_CLIENT_SECRET`
+- `AIRTEL_API_BASE` (exact Zambia test or production host confirmed in Airtel's developer portal)
 
 ### Firebase backend secrets
 
 - `FIREBASE_WEB_API_KEY`
 - `FIREBASE_SERVICE_ACCOUNT_JSON` (dedicated least-privilege service account; never a project-owner key)
 
-The Firebase project ID, provider API base URLs, target environment, and browser origin allow-list are non-secret configuration. Real credentials must be stored as Cloudflare Worker secrets, never in Flutter, Git, or a committed file.
+The Firebase project ID and browser origin allow-list are non-secret configuration. Provider API base URLs and environment names are configuration values but are intentionally left as placeholders until confirmed in the provider's own portal. Real credentials must be stored as Cloudflare Worker secrets, never in Flutter, Git, or a committed file.
 
 ## Safe defaults
 
@@ -56,7 +59,8 @@ Run `npm test` from this directory. The initial tests cover phone normalization,
 
 ## Release checklist
 
-- Confirm provider-specific Zambia API endpoints, request fields, status fields, and amount/currency fields against the merchant documentation issued to EDC.
+- Confirm provider-specific Zambia API endpoints, request fields, status fields, and amount/currency fields against the merchant documentation issued to EDC. MTN's public sandbox currently uses `X-Target-Environment: sandbox` and EUR, while Zambia production uses the `mtnzambia` environment and ZMW; do not treat a sandbox EUR test as a K50 ZMW payment.
+- Airtel's official portal requires application registration, testing, compliance and approval before production access.
 - Test successful, rejected, expired, delayed, duplicate, and ambiguous payments for both providers.
 - Add provider callback signature verification and rate limiting.
 - Confirm the Worker reconciles a successful provider debit if a Firestore write fails.
