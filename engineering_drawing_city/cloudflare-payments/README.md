@@ -1,0 +1,65 @@
+# Engineering Drawing City — mobile-money payment backend
+
+This is a **development foundation**, not a live collection service. Payments are deliberately disabled by default.
+
+## Intended checkout
+
+- K50 buys 30 days of access.
+- The student taps **AIRTEL** or **MTN**.
+- The app uses the mobile number saved in the student's profile. It does not display or ask for a recipient/merchant wallet number.
+- The provider's own payment prompt handles the student's PIN. EDC must never collect PINs or OTPs.
+- The subscription is activated only after a trusted provider confirmation is verified.
+
+## Important: merchant details are not recipient phone numbers
+
+For an API-based wallet prompt, the backend needs approved merchant collection credentials issued by the provider. It does not use a personal wallet number as a hidden destination. We will leave credential placeholders below until EDC is registered and approved.
+
+### MTN secrets
+
+- `MTN_COLLECTION_SUBSCRIPTION_KEY`
+- `MTN_COLLECTION_API_USER`
+- `MTN_COLLECTION_API_KEY`
+
+### Airtel secrets
+
+- `AIRTEL_CLIENT_ID`
+- `AIRTEL_CLIENT_SECRET`
+
+### Firebase backend secrets
+
+- `FIREBASE_WEB_API_KEY`
+- `FIREBASE_SERVICE_ACCOUNT_JSON` (dedicated least-privilege service account; never a project-owner key)
+
+The Firebase project ID, provider API base URLs, target environment, and browser origin allow-list are non-secret configuration. Real credentials must be stored as Cloudflare Worker secrets, never in Flutter, Git, or a committed file.
+
+## Safe defaults
+
+- `PAYMENTS_ENABLED=false` in `wrangler.toml` and `.dev.vars.example`.
+- The Worker rejects payment initiation while disabled.
+- The Worker rejects browser origins not explicitly listed in `ALLOWED_ORIGINS`.
+- No merchant phone numbers, API keys, or private keys are committed.
+- Do not switch `PAYMENTS_ENABLED` to true until the Airtel/MTN Zambia API contracts, merchant credentials, sandbox responses, callback/status verification, and security review are complete.
+
+## Cloudflare setup (later)
+
+1. Create a Cloudflare account.
+2. From this directory, create the D1 database: `npx wrangler d1 create engineering-drawing-city-payments`.
+3. Put the returned database ID into `wrangler.toml`.
+4. Apply migrations to the intended environment.
+5. Add the secrets above with `npx wrangler secret put SECRET_NAME`.
+6. Set the correct `ALLOWED_ORIGINS` for the deployed EDC website.
+7. Keep `PAYMENTS_ENABLED=false` until merchant onboarding and end-to-end sandbox tests pass.
+
+## Local checks
+
+Run `npm test` from this directory. The initial tests cover phone normalization, provider status normalization, HTTP method handling, CORS preflight, and authentication boundaries. They do not prove that provider sandbox or production collections work.
+
+## Release checklist
+
+- Confirm provider-specific Zambia API endpoints, request fields, status fields, and amount/currency fields against the merchant documentation issued to EDC.
+- Test successful, rejected, expired, delayed, duplicate, and ambiguous payments for both providers.
+- Add provider callback signature verification and rate limiting.
+- Confirm the Worker reconciles a successful provider debit if a Firestore write fails.
+- Review Firestore rules so clients cannot create or approve payment records or subscriptions.
+- Run Flutter analysis/tests and Worker tests.
+- Never grant access based on an SMS screenshot, an initiation HTTP response, or a user-entered transaction reference.
