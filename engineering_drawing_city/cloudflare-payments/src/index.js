@@ -194,17 +194,18 @@ export default {
     }
     if (request.method === "OPTIONS") return new Response(null, { status: 204, headers });
     if (request.method !== "POST") return reject("POST required", 405);
+    const url = new URL(request.url);
+    if (["/payments/initiate", "/payments/status"].includes(url.pathname)
+      && env.PAYMENTS_ENABLED !== "true") {
+      return reject("Mobile-money payments are not enabled yet. Merchant onboarding and sandbox verification are still required.", 503);
+    }
     const uid = await authenticate(request, env);
     if (!uid) return reject("Please sign in again.", 401);
-    const url = new URL(request.url);
     try {
       if (url.pathname === "/payments/initiate") {
         const data = await request.json();
         const provider = String(data.provider || "").toUpperCase();
         if (!["MTN", "AIRTEL"].includes(provider)) return reject("Select Airtel Money or MTN MoMo.");
-        if (env.PAYMENTS_ENABLED !== "true") {
-          return reject("Mobile-money payments are not enabled yet. Merchant onboarding and sandbox verification are still required.", 503);
-        }
         const requiredSecrets = provider === "MTN"
           ? ["MTN_COLLECTION_SUBSCRIPTION_KEY", "MTN_COLLECTION_API_USER", "MTN_COLLECTION_API_KEY"]
           : ["AIRTEL_CLIENT_ID", "AIRTEL_CLIENT_SECRET"];
