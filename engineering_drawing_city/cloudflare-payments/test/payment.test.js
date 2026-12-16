@@ -70,3 +70,22 @@ test("CORS rejects an origin that is not on the allow-list", async () => {
   }), { ALLOWED_ORIGINS: "https://edc.example" });
   assert.equal(response.status, 403);
 });
+
+test("payment initiation is disabled by default before authentication or provider calls", async () => {
+  const response = await worker.fetch(new Request("https://worker.test/payments/initiate", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ provider: "MTN", phone: "0971234567", requestId: "edc_test_request_1234567890" }),
+  }), {});
+  assert.equal(response.status, 503);
+  assert.match((await response.json()).error, /not enabled yet/i);
+});
+
+test("payment status endpoint is also disabled by default", async () => {
+  const response = await worker.fetch(new Request("https://worker.test/payments/status", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ paymentId: "test" }),
+  }), {});
+  assert.equal(response.status, 503);
+});
