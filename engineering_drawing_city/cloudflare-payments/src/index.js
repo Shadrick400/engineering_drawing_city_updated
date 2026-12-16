@@ -110,7 +110,7 @@ async function authenticate(request, env) {
   return data.users?.[0]?.localId || null;
 }
 export function normalizePhone(value) {
-  const digits = String(value || "").replace(/[\\s()+-]/g, "");
+  const digits = String(value || "").replace(/[\s()+-]/g, "");
   if (/^0[0-9]{9}$/.test(digits)) return "260" + digits.slice(1);
   if (/^260[0-9]{9}$/.test(digits)) return digits;
   throw new Error("Enter a valid Zambian mobile number.");
