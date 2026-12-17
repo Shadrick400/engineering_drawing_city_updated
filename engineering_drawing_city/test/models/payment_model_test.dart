@@ -29,7 +29,7 @@ void main() {
       expect(payment.paymentMethod, 'mobile_money_push');
       expect(payment.status, 'approved');
       expect(payment.amount, 50.0);
-      expect(payment.submittedAt, submittedAt);
+      expect(payment.submittedAt.isAtSameMomentAs(submittedAt), isTrue);
     });
 
     test('keeps legacy payment documents readable when provider fields are absent', () {
