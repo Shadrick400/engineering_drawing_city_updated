@@ -7,7 +7,6 @@ import 'package:flutter/material.dart';
 
 import 'package:engineering_drawing_city/firebase_options.dart';
 import 'package:engineering_drawing_city/models/video_model.dart';
-import 'package:engineering_drawing_city/models/course_model.dart';
 import 'package:engineering_drawing_city/screens/admin/admin_login_screen.dart';
 import 'package:engineering_drawing_city/screens/ai/ai_assistant_screen.dart';
 import 'package:engineering_drawing_city/screens/auth/forgot_password_screen.dart';
@@ -108,7 +107,6 @@ class _EngineeringDrawingCityAppState extends State<EngineeringDrawingCityApp>
           if (args is Map<String, dynamic> && args['video'] is VideoModel) {
             return VideoPlayerScreen(
               video: args['video'] as VideoModel,
-              course: args['course'] as CourseModel?,
             );
           } else if (args is VideoModel) {
             return VideoPlayerScreen(video: args);
