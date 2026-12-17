@@ -6,8 +6,8 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 import 'package:engineering_drawing_city/firebase_options.dart';
-import 'package:engineering_drawing_city/models/course_model.dart';
 import 'package:engineering_drawing_city/models/video_model.dart';
+import 'package:engineering_drawing_city/models/course_model.dart';
 import 'package:engineering_drawing_city/screens/admin/admin_login_screen.dart';
 import 'package:engineering_drawing_city/screens/ai/ai_assistant_screen.dart';
 import 'package:engineering_drawing_city/screens/auth/forgot_password_screen.dart';
@@ -16,6 +16,7 @@ import 'package:engineering_drawing_city/screens/auth/register_screen.dart';
 import 'package:engineering_drawing_city/screens/courses/courses_screen.dart';
 import 'package:engineering_drawing_city/screens/home/home_screen.dart';
 import 'package:engineering_drawing_city/screens/profile/profile_screen.dart';
+import 'package:engineering_drawing_city/screens/settings/settings_screen.dart';
 import 'package:engineering_drawing_city/screens/splash/splash_screen.dart';
 import 'package:engineering_drawing_city/screens/video/video_player_screen.dart';
 import 'package:engineering_drawing_city/theme/app_theme.dart';
@@ -104,7 +105,7 @@ class _EngineeringDrawingCityAppState extends State<EngineeringDrawingCityApp>
         CoursesScreen.routeName: (context) => const CoursesScreen(),
         VideoPlayerScreen.routeName: (context) {
           final args = ModalRoute.of(context)!.settings.arguments;
-          if (args is Map<String, dynamic>) {
+          if (args is Map<String, dynamic> && args['video'] is VideoModel) {
             return VideoPlayerScreen(
               video: args['video'] as VideoModel,
               course: args['course'] as CourseModel?,
@@ -112,24 +113,13 @@ class _EngineeringDrawingCityAppState extends State<EngineeringDrawingCityApp>
           } else if (args is VideoModel) {
             return VideoPlayerScreen(video: args);
           }
-          return VideoPlayerScreen(
-            video: VideoModel(
-              id: 'vid_01',
-              title: 'Drafting Instruments & Drawing Sheet Setup',
-              description:
-                  'Complete breakdown of drafting instruments and standard layout.',
-              youtubeVideoId: 'WkL3SfvWz1U',
-              thumbnailUrl: '',
-              courseId: 'course_01',
-              order: 1,
-              isPublished: true,
-              createdAt: DateTime.now(),
-              updatedAt: DateTime.now(),
-            ),
+          return const Scaffold(
+            body: Center(child: Text('Select a video from the library to begin.')),
           );
         },
         AIAssistantScreen.routeName: (context) => const AIAssistantScreen(),
         ProfileScreen.routeName: (context) => const ProfileScreen(),
+        SettingsScreen.routeName: (context) => const SettingsScreen(),
         AdminLoginScreen.routeName: (context) => const AdminLoginScreen(),
         AdminDashboardScreen.routeName: (context) =>
             const AdminDashboardScreen(),
