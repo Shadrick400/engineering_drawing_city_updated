@@ -10,6 +10,12 @@ class PaymentModel {
   final DateTime submittedAt;
   final DateTime? reviewedAt;
   final String? reviewedBy;
+  final String? provider;
+  final String? providerReference;
+  final String? phoneLast4;
+  final String? requestId;
+  final String? providerStatus;
+  final String? paymentMethod;
 
   PaymentModel({
     required this.id,
@@ -21,6 +27,12 @@ class PaymentModel {
     required this.submittedAt,
     this.reviewedAt,
     this.reviewedBy,
+    this.provider,
+    this.providerReference,
+    this.phoneLast4,
+    this.requestId,
+    this.providerStatus,
+    this.paymentMethod,
   });
 
   static DateTime? _readDate(dynamic value) {
@@ -41,6 +53,12 @@ class PaymentModel {
       submittedAt: _readDate(data['submittedAt']) ?? DateTime.now(),
       reviewedAt: _readDate(data['reviewedAt']),
       reviewedBy: data['reviewedBy'],
+      provider: data['provider'] as String?,
+      providerReference: data['providerReference'] as String?,
+      phoneLast4: data['phoneLast4'] as String?,
+      requestId: data['requestId'] as String?,
+      providerStatus: data['providerStatus'] as String?,
+      paymentMethod: data['paymentMethod'] as String?,
     );
   }
 
@@ -54,6 +72,12 @@ class PaymentModel {
       'submittedAt': submittedAt.toIso8601String(),
       'reviewedAt': reviewedAt?.toIso8601String(),
       'reviewedBy': reviewedBy,
+      'provider': provider,
+      'providerReference': providerReference,
+      'phoneLast4': phoneLast4,
+      'requestId': requestId,
+      'providerStatus': providerStatus,
+      'paymentMethod': paymentMethod,
     };
   }
 }
