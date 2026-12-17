@@ -225,7 +225,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen>
   @override
   void initState() {
     super.initState();
-    _tabController = TabController(length: 8, vsync: this);
+    _tabController = TabController(length: 6, vsync: this);
   }
 
   @override
@@ -265,9 +265,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen>
           tabs: const [
             Tab(icon: Icon(Icons.dashboard_outlined), text: 'Overview'),
             Tab(icon: Icon(Icons.payments_outlined), text: 'Payments'),
-            Tab(icon: Icon(Icons.auto_stories_outlined), text: 'Courses'),
-            Tab(icon: Icon(Icons.menu_book_outlined), text: 'Books'),
-            Tab(icon: Icon(Icons.assignment_outlined), text: 'Past Papers'),
+            Tab(icon: Icon(Icons.ondemand_video), text: 'Videos'),
             Tab(icon: Icon(Icons.people_outlined), text: 'Students'),
             Tab(icon: Icon(Icons.block_outlined), text: 'Suspended'),
             Tab(icon: Icon(Icons.settings_outlined), text: 'Settings'),
@@ -279,9 +277,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen>
         children: [
           _buildOverviewTab(),
           _buildPaymentsTab(),
-          _buildCoursesTab(),
-          _buildBooksTab(),
-          _buildPastPapersTab(),
+          _buildVideosTab(),
           _buildUsersTab(),
           _buildSuspendedUsersTab(),
           _buildSettingsTab(),
@@ -291,10 +287,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen>
   }
 
   Widget _buildOverviewTab() {
-    final courses = _firestoreService.getCoursesSync();
     final videos = _firestoreService.getVideosSync();
-    final books = _firestoreService.getBooksSync();
-    final papers = _firestoreService.getPastPapersSync();
     final payments = _firestoreService.getAllPaymentsSync();
     final pendingCount = payments.where((p) => p.status == 'pending').length;
     final approvedCount = payments.where((p) => p.status == 'approved').length;
@@ -318,10 +311,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen>
                 spacing: 16,
                 runSpacing: 16,
                 children: [
-                  _buildStatCard('Active Courses', '${courses.length}', Icons.menu_book, AppTheme.primaryBlue),
                   _buildStatCard('Video Lessons', '${videos.length}', Icons.ondemand_video, AppTheme.accentCyan),
-                  _buildStatCard('Books', '${books.length}', Icons.auto_stories, const Color(0xFF7C3AED)),
-                  _buildStatCard('Past Papers', '${papers.length}', Icons.assignment, const Color(0xFF059669)),
                   _buildStatCard('Pending Payments', '$pendingCount', Icons.pending_actions, Colors.orange),
                   _buildStatCard('Approved Passes', '$approvedCount', Icons.verified, AppTheme.successGreen),
                   if (suspendedCount > 0)
@@ -347,28 +337,10 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen>
                         runSpacing: 12,
                         children: [
                           ElevatedButton.icon(
-                            style: ElevatedButton.styleFrom(backgroundColor: AppTheme.primaryBlue),
-                            icon: const Icon(Icons.add_circle_outline),
-                            label: const Text('Add New Course'),
-                            onPressed: () => _showAddCourseDialog(),
-                          ),
-                          ElevatedButton.icon(
                             style: ElevatedButton.styleFrom(backgroundColor: AppTheme.accentCyan),
                             icon: const Icon(Icons.video_call),
                             label: const Text('Add Video Lesson'),
                             onPressed: () => _showAddVideoDialog(),
-                          ),
-                          ElevatedButton.icon(
-                            style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFF7C3AED)),
-                            icon: const Icon(Icons.menu_book),
-                            label: const Text('Add Book'),
-                            onPressed: () => _showAddBookDialog(),
-                          ),
-                          ElevatedButton.icon(
-                            style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFF059669)),
-                            icon: const Icon(Icons.assignment_add),
-                            label: const Text('Add Past Paper'),
-                            onPressed: () => _showAddPastPaperDialog(),
                           ),
                           ElevatedButton.icon(
                             style: ElevatedButton.styleFrom(backgroundColor: AppTheme.successGreen),
@@ -572,8 +544,15 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen>
     );
   }
 
-  Widget _buildCoursesTab() {
-    final courses = _firestoreService.getCoursesSync();
+  Widget _buildVideosTab() {
+    final videos = _firestoreService.getVideosSync()
+      ..sort((a, b) {
+        final categoryOrder = a.category.compareTo(b.category);
+        if (categoryOrder != 0) return categoryOrder;
+        final titleOrder = a.title.toLowerCase().compareTo(b.title.toLowerCase());
+        if (titleOrder != 0) return titleOrder;
+        return a.description.toLowerCase().compareTo(b.description.toLowerCase());
+      });
 
     return SingleChildScrollView(
       padding: const EdgeInsets.all(24),
@@ -586,70 +565,46 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen>
               Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
-                  const Flexible(
-                    child: Text(
-                      'Engineering Curriculum Modules',
-                      style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold, color: AppTheme.darkNavy),
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  ),
-                  const SizedBox(width: 8),
+                  const Text('Video Library',
+                      style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
                   ElevatedButton.icon(
-                    style: ElevatedButton.styleFrom(backgroundColor: AppTheme.primaryBlue),
+                    onPressed: () => _showAddVideoDialog(),
                     icon: const Icon(Icons.add),
-                    label: const Text('Create Course'),
-                    onPressed: () => _showAddCourseDialog(),
+                    label: const Text('Add Video'),
                   ),
                 ],
               ),
-              const SizedBox(height: 20),
-              ListView.separated(
-                shrinkWrap: true,
-                physics: const NeverScrollableScrollPhysics(),
-                itemCount: courses.length,
-                separatorBuilder: (c, i) => const SizedBox(height: 12),
-                itemBuilder: (context, index) {
-                  final c = courses[index];
-                  final videos = _firestoreService.getVideosByCourseSync(c.id);
-
-                  return Card(
-                    elevation: 2,
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-                    child: ListTile(
-                      contentPadding: const EdgeInsets.all(16),
-                      leading: CircleAvatar(
-                        backgroundColor: AppTheme.primaryBlue,
-                        child: Text('${c.order}', style: const TextStyle(color: Colors.white)),
-                      ),
-                      title: Text(c.title, style: const TextStyle(fontWeight: FontWeight.bold)),
-                      subtitle: Text('${c.programme} • ${c.year} • ${c.semester}\n${c.description}\n(${videos.length} videos linked)'),
-                      trailing: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          IconButton(
-                            icon: const Icon(Icons.edit_outlined, color: AppTheme.primaryBlue),
-                            tooltip: 'Edit programme, year, semester and topic',
-                            onPressed: () => _showEditCourseDialog(c),
-                          ),
-                          IconButton(
-                            icon: const Icon(Icons.video_call, color: AppTheme.primaryBlue),
-                            tooltip: 'Add video to this course',
-                            onPressed: () => _showAddVideoDialog(preselectedCourseId: c.id),
-                          ),
-                          IconButton(
-                            icon: const Icon(Icons.delete_outline, color: AppTheme.errorRed),
-                            tooltip: 'Delete Course',
-                            onPressed: () async {
-                              await _firestoreService.deleteCourse(c.id);
-                              setState(() {});
-                            },
-                          ),
-                        ],
-                      ),
+              const SizedBox(height: 16),
+              if (videos.isEmpty)
+                const Card(
+                  child: Padding(
+                    padding: EdgeInsets.all(24),
+                    child: Center(
+                      child: Text('No videos published yet. Add your first video.'),
                     ),
-                  );
-                },
-              ),
+                  ),
+                )
+              else
+                ...videos.map((video) => Card(
+                  child: ListTile(
+                    leading: const Icon(Icons.ondemand_video,
+                        color: AppTheme.primaryBlue),
+                    title: Text(video.title),
+                    subtitle: Text(
+                      '${video.category}\\n${video.description}',
+                      maxLines: 3,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    trailing: IconButton(
+                      tooltip: 'Delete video',
+                      icon: const Icon(Icons.delete_outline, color: AppTheme.errorRed),
+                      onPressed: () async {
+                        await _firestoreService.deleteVideo(video.id);
+                        if (mounted) setState(() {});
+                      },
+                    ),
+                  ),
+                )),
             ],
           ),
         ),
@@ -1787,16 +1742,8 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen>
     );
   }
 
-  void _showAddVideoDialog({String? preselectedCourseId}) {
-    final courses = _firestoreService.getCoursesSync();
-    if (courses.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Please create a course before adding video lessons.')),
-      );
-      return;
-    }
-
-    String selectedCourse = preselectedCourseId ?? courses.first.id;
+  void _showAddVideoDialog() {
+    String selectedCategory = 'Engineering Drawing';
     final titleCtrl = TextEditingController();
     final descCtrl = TextEditingController();
     final ytCtrl = TextEditingController();
@@ -1808,50 +1755,71 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen>
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setDialogState) => AlertDialog(
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-          title: const Text('Add Video Lesson'),
+          title: const Text('Add Video'),
           content: SingleChildScrollView(
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
                 DropdownButtonFormField<String>(
-                  value: selectedCourse,
-                  decoration: const InputDecoration(labelText: 'Assign to Course'),
-                  items: courses.map((c) {
-                    return DropdownMenuItem(value: c.id, child: Text(c.title));
-                  }).toList(),
-                  onChanged: (val) {
-                    if (val != null) setDialogState(() => selectedCourse = val);
+                  value: selectedCategory,
+                  decoration: const InputDecoration(labelText: 'Video Section'),
+                  items: const [
+                    DropdownMenuItem(
+                      value: 'Engineering Drawing',
+                      child: Text('Engineering Drawing'),
+                    ),
+                    DropdownMenuItem(
+                      value: 'AutoCAD',
+                      child: Text('AutoCAD'),
+                    ),
+                  ],
+                  onChanged: (value) {
+                    if (value != null) {
+                      setDialogState(() => selectedCategory = value);
+                    }
                   },
                 ),
                 const SizedBox(height: 12),
-                TextField(controller: titleCtrl, decoration: const InputDecoration(labelText: 'Topic / Lesson Title')),
+                TextField(controller: titleCtrl,
+                    decoration: const InputDecoration(labelText: 'Video Title')),
                 const SizedBox(height: 12),
-                TextField(controller: descCtrl, decoration: const InputDecoration(labelText: 'Lesson Description')),
+                TextField(controller: descCtrl, maxLines: 3,
+                    decoration: const InputDecoration(labelText: 'Video Description')),
                 const SizedBox(height: 12),
-                TextField(controller: ytCtrl, decoration: const InputDecoration(labelText: 'YouTube Video URL or ID', hintText: 'https://www.youtube.com/watch?v=...')),
+                TextField(controller: ytCtrl,
+                    decoration: const InputDecoration(
+                      labelText: 'YouTube Video URL or ID',
+                      hintText: 'https://www.youtube.com/watch?v=...',
+                    )),
                 const SizedBox(height: 12),
                 TextField(
                   controller: thumbnailCtrl,
                   keyboardType: TextInputType.url,
                   decoration: const InputDecoration(
-                    labelText: 'Topic Cover Image URL',
-                    hintText: 'https://example.com/topic-cover.jpg',
-                    helperText: 'Required: add an image that represents this lesson topic.',
+                    labelText: 'Thumbnail Image URL',
+                    hintText: 'https://example.com/thumbnail.jpg',
                   ),
                 ),
                 const SizedBox(height: 12),
-                TextField(controller: orderCtrl, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Lesson Order')),
+                TextField(controller: orderCtrl,
+                    keyboardType: TextInputType.number,
+                    decoration: const InputDecoration(labelText: 'Display Order')),
               ],
             ),
           ),
           actions: [
-            TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
+            TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text('Cancel'),
+            ),
             ElevatedButton(
               onPressed: () async {
                 final coverUri = Uri.tryParse(thumbnailCtrl.text.trim());
                 final videoInput = ytCtrl.text.trim();
-                final parsedVideoId = YoutubePlayer.convertUrlToId(videoInput) ?? videoInput;
+                final parsedVideoId =
+                    YoutubePlayer.convertUrlToId(videoInput) ?? videoInput;
                 if (titleCtrl.text.trim().isEmpty ||
+                    descCtrl.text.trim().isEmpty ||
                     parsedVideoId.isEmpty ||
                     coverUri == null ||
                     !coverUri.hasScheme ||
@@ -1859,30 +1827,35 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen>
                     coverUri.host.isEmpty) {
                   ScaffoldMessenger.of(context).showSnackBar(
                     const SnackBar(
-                      content: Text('Enter a lesson title, valid YouTube URL or video ID, and a valid HTTP/HTTPS topic cover image URL.'),
+                      content: Text('Enter a title, description, valid YouTube video and thumbnail URL.'),
                     ),
                   );
                   return;
                 }
-                if (titleCtrl.text.trim().isNotEmpty) {
-                  final video = VideoModel(
-                    id: 'vid_${DateTime.now().millisecondsSinceEpoch}',
-                    title: titleCtrl.text.trim(),
-                    description: descCtrl.text.trim(),
-                    youtubeVideoId: parsedVideoId,
-                    thumbnailUrl: thumbnailCtrl.text.trim(),
-                    courseId: selectedCourse,
-                    order: int.tryParse(orderCtrl.text.trim()) ?? 1,
-                    isPublished: true,
-                    createdAt: DateTime.now(),
-                    updatedAt: DateTime.now(),
-                  );
+                final video = VideoModel(
+                  id: 'vid_${DateTime.now().millisecondsSinceEpoch}',
+                  title: titleCtrl.text.trim(),
+                  description: descCtrl.text.trim(),
+                  youtubeVideoId: parsedVideoId,
+                  thumbnailUrl: thumbnailCtrl.text.trim(),
+                  category: selectedCategory,
+                  order: int.tryParse(orderCtrl.text.trim()) ?? 1,
+                  isPublished: true,
+                  createdAt: DateTime.now(),
+                  updatedAt: DateTime.now(),
+                );
+                try {
                   await _firestoreService.saveVideo(video);
-                  setState(() {});
+                  if (mounted) setState(() {});
+                  if (ctx.mounted) Navigator.pop(ctx);
+                } catch (error) {
+                  if (!mounted) return;
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(content: Text('Could not save video: $error')),
+                  );
                 }
-                Navigator.pop(ctx);
               },
-              child: const Text('Save Lesson'),
+              child: const Text('Publish Video'),
             ),
           ],
         ),
