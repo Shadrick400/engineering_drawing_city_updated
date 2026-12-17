@@ -514,7 +514,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen>
                     Wrap(spacing: 8, runSpacing: 8, children: [
                       _chip(active ? 'SUBSCRIPTION ACTIVE' : 'NO ACTIVE SUBSCRIPTION',
                         active ? AppTheme.successGreen : Colors.grey),
-                      if (active) _chip('EXPIRES ' + s!.expiryDate.toLocal().toString().split(' ').first, AppTheme.primaryBlue),
+                      if (active) _chip('EXPIRES ' + s.expiryDate.toLocal().toString().split(' ').first, AppTheme.primaryBlue),
                       _chip('JOINED ' + (u.createdAt?.toLocal().toString().split(' ').first ?? 'Not recorded'), AppTheme.textMuted),
                     ]),
                     if (u.isSuspended && (u.suspensionReason ?? '').isNotEmpty)
