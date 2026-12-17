@@ -21,13 +21,23 @@ class _ProfileScreenState extends State<ProfileScreen> {
   final FirestoreService _firestoreService = FirestoreService();
   final AuthService _authService = AuthService();
   StreamSubscription? _subscriptionUpdates;
+  Timer? _subscriptionExpiryTimer;
 
   @override
   void initState() {
     super.initState();
     final user = _authService.currentUser;
     if (user != null && user.role != 'admin') {
-      _subscriptionUpdates = _firestoreService.getSubscription(user.uid).listen((_) {
+      _subscriptionUpdates = _firestoreService.getSubscription(user.uid).listen((subscription) {
+        _subscriptionExpiryTimer?.cancel();
+        if (subscription != null) {
+          final remaining = subscription.expiryDate.difference(DateTime.now());
+          if (remaining > Duration.zero) {
+            _subscriptionExpiryTimer = Timer(remaining, () {
+              if (mounted) setState(() {});
+            });
+          }
+        }
         if (mounted) setState(() {});
       });
     }
@@ -36,6 +46,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
   @override
   void dispose() {
     _subscriptionUpdates?.cancel();
+    _subscriptionExpiryTimer?.cancel();
     super.dispose();
   }
   @override
