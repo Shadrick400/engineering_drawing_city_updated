@@ -1161,7 +1161,6 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen>
     final descCtrl = TextEditingController();
     final ytCtrl = TextEditingController();
     final thumbnailCtrl = TextEditingController();
-    final orderCtrl = TextEditingController(text: '1');
 
     showDialog(
       context: context,
@@ -1213,10 +1212,6 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen>
                     hintText: 'https://example.com/thumbnail.jpg',
                   ),
                 ),
-                const SizedBox(height: 12),
-                TextField(controller: orderCtrl,
-                    keyboardType: TextInputType.number,
-                    decoration: const InputDecoration(labelText: 'Display Order')),
               ],
             ),
           ),
@@ -1252,7 +1247,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen>
                   youtubeVideoId: parsedVideoId,
                   thumbnailUrl: thumbnailCtrl.text.trim(),
                   category: selectedCategory,
-                  order: int.tryParse(orderCtrl.text.trim()) ?? 1,
+                  order: 0,
                   isPublished: true,
                   createdAt: DateTime.now(),
                   updatedAt: DateTime.now(),
