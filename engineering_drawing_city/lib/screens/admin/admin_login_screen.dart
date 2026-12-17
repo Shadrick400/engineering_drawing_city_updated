@@ -625,7 +625,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen>
                     ? const Color(0xFFE60000)
                     : (provider == 'MTN' ? const Color(0xFFFFCC00) : AppTheme.primaryBlue);
                 final student = users[p.userId];
-                final studentName = student?.name.isNotEmpty == true ? student!.name : p.userId;
+                final studentName = student == null || student.name.isEmpty ? p.userId : student.name;
                 final studentEmail = student?.email ?? '';
                 return Card(
                   margin: const EdgeInsets.only(bottom: 10),
