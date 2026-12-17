@@ -25,7 +25,7 @@ class _AIAssistantScreenState extends State<AIAssistantScreen> {
   AppSettingsModel? _appSettings;
   StreamSubscription? _subscriptionUpdates;
 
-  // Quick prompts are sourced from app content (courses, videos, books, papers)
+  // Quick prompts are sourced from published video lessons.
   List<String> _quickPrompts = [];
 
   @override
