@@ -192,13 +192,13 @@ class _AIAssistantScreenState extends State<AIAssistantScreen> {
           .where((video) => video.category.toLowerCase().contains('autocad'))
           .toList()
         ..sort((a, b) => a.title.toLowerCase().compareTo(b.title.toLowerCase()));
-      final drawingTitles = engineeringDrawing.map((video) => '• ${video.title}').join('\\n');
-      final autocadTitles = autocad.map((video) => '• ${video.title}').join('\\n');
-      return '**Video Library**\\n\\n'
-          '**Engineering Drawing (${engineeringDrawing.length})**\\n'
-          '${drawingTitles.isEmpty ? "No videos published yet." : drawingTitles}\\n\\n'
-          '**AutoCAD (${autocad.length})**\\n'
-          '${autocadTitles.isEmpty ? "No videos published yet." : autocadTitles}\\n\\n'
+      final drawingTitles = engineeringDrawing.map((video) => '• ${video.title}').join('\n');
+      final autocadTitles = autocad.map((video) => '• ${video.title}').join('\n');
+      return '**Video Library**\n\n'
+          '**Engineering Drawing (${engineeringDrawing.length})**\n'
+          '${drawingTitles.isEmpty ? "No videos published yet." : drawingTitles}\n\n'
+          '**AutoCAD (${autocad.length})**\n'
+          '${autocadTitles.isEmpty ? "No videos published yet." : autocadTitles}\n\n'
           'Open the Video Library and choose the section you want to study.';
     }
 
