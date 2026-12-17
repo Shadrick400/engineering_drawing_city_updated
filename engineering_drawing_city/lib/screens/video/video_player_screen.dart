@@ -102,7 +102,7 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen> {
   }
 
   void _navigateToNext() {
-    final playlist = _firestoreService.getVideosByCourseSync(_currentVideo.courseId);
+    final playlist = _categoryPlaylist;
     final currentIndex = playlist.indexWhere((v) => v.id == _currentVideo.id);
     if (currentIndex >= 0 && currentIndex < playlist.length - 1) {
       _switchVideo(playlist[currentIndex + 1]);
@@ -124,7 +124,7 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen> {
   @override
   Widget build(BuildContext context) {
     final isSubscribed = _checkSubscription();
-    final playlist = _firestoreService.getVideosByCourseSync(_currentVideo.courseId);
+    final playlist = _categoryPlaylist;
 
     return Scaffold(
       backgroundColor: const Color(0xFFF4F7FB),
