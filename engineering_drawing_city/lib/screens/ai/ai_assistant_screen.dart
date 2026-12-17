@@ -248,7 +248,7 @@ class _AIAssistantScreenState extends State<AIAssistantScreen> {
           '  - Location: True Position (⌖), Concentricity (◎), Symmetry (⌯)\n'
           '  - Runout: Circular Runout (↗), Total Runout (⇗)\n\n'
           'Datums represent mathematically ideal reference planes or axes.\n\n'
-          '📺 *Watch: Course #05 – "GD&T Symbols, Datums & Feature Control Frames"*';
+          'Browse the video library for a related lesson.';
     }
 
     if (q.contains('limits') || q.contains('fits') || q.contains('hole') || q.contains('shaft')) {
@@ -259,7 +259,7 @@ class _AIAssistantScreenState extends State<AIAssistantScreen> {
           '  1. **Clearance Fit:** Hole is always larger than shaft (e.g., H7/g6, loose running/sliding).\n'
           '  2. **Transition Fit:** Tolerance zones overlap; may be tight or loose (e.g., H7/k6, location fit).\n'
           '  3. **Interference Fit:** Shaft is always larger than hole; requires press or heat (e.g., H7/p6, permanent press fit).\n\n'
-          '📺 *Watch: Course #05 – "Limits, Fits & Tolerances in Machine Drawing"*';
+          'Browse the video library for a related lesson.';
     }
 
     if (q.contains('hatching') || q.contains('section') || q.contains('cutting plane')) {
@@ -268,7 +268,7 @@ class _AIAssistantScreenState extends State<AIAssistantScreen> {
           '• Spacing between lines should be uniform (1.5mm to 3mm depending on drawing size).\n'
           '• Adjacent parts in an assembly must be hatched in opposite directions (45° left vs 45° right) or staggered pitches.\n'
           '• **Parts NEVER sectioned longitudinally:** Shafts, bolts, nuts, rivets, keys, pins, ribs/webs, and ball bearings.\n\n'
-          '📺 *Watch: Course #04 – "Full Sectional Views & Hatching Standards"*';
+          'Browse the video library for a related lesson.';
     }
 
     if (q.contains('sheet') || q.contains('a0') || q.contains('a1') || q.contains('a2') || q.contains('a3') || q.contains('a4')) {
@@ -279,7 +279,7 @@ class _AIAssistantScreenState extends State<AIAssistantScreen> {
           '• **A3:** 297 × 420 mm (Common student manual drafting size)\n'
           '• **A4:** 210 × 297 mm (Standard project reports & CAD printouts)\n\n'
           'Title blocks are conventionally located at the bottom-right corner of the sheet (max width 170mm).\n\n'
-          '📺 *Watch: Course #01 – "Drafting Instruments & Drawing Sheet Setup"*';
+          'Browse the video library for a related lesson.';
     }
 
     if (q.contains('scale') || q.contains('plain scale') || q.contains('diagonal scale')) {
@@ -289,7 +289,7 @@ class _AIAssistantScreenState extends State<AIAssistantScreen> {
           '**Diagonal Scale:** Represents three units by using diagonals to interpolate sub-divisions.\n'
           '  Extra construction: Draw verticals and diagonals within the subdivided leftmost unit.\n\n'
           '**Representative Fraction (RF) = Drawing Size / Actual Size**\n\n'
-          '📺 *Watch: Course #01 – "Plain Scales and Diagonal Scales Worked Examples"*';
+          'Browse the video library for a related lesson.';
     }
 
     if (q.contains('isometric') || q.contains('axonometric') || q.contains('box method')) {
