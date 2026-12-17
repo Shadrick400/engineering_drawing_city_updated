@@ -50,7 +50,7 @@ wait_for_port() {
   local port="$1"
   local label="$2"
   local attempt
-  for attempt in {1..90}; do
+  for attempt in {1..600}; do
     if ! kill -0 "$FIREBASE_PID" 2>/dev/null; then
       echo "Firebase emulators stopped before $label became ready."
       return 1
