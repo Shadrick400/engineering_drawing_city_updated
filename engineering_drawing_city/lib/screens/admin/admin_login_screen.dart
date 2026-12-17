@@ -7,25 +7,6 @@ import 'package:engineering_drawing_city/models/video_model.dart';
 import 'package:engineering_drawing_city/services/firebase_service.dart';
 import 'package:engineering_drawing_city/theme/app_theme.dart';
 
-bool _isSupportedLearningPdfUrl(String value) {
-  final uri = Uri.tryParse(value.trim());
-  if (uri == null || uri.path.toLowerCase().endsWith('.pdf') == false) {
-    return false;
-  }
-
-  // Keep existing private Firebase Storage documents working during migration.
-  if (uri.scheme == 'gs') {
-    return uri.host.isNotEmpty &&
-        uri.pathSegments.isNotEmpty &&
-        uri.pathSegments.first == 'learning_materials';
-  }
-
-  // GitHub must be a direct/raw file URL, not a repository or HTML preview page.
-  if (uri.scheme != 'https') return false;
-  if (uri.host == 'raw.githubusercontent.com') return true;
-  return uri.host == 'github.com' && uri.pathSegments.contains('raw');
-}
-
 class AdminLoginScreen extends StatefulWidget {
   static const String routeName = '/admin-login';
   const AdminLoginScreen({super.key});
