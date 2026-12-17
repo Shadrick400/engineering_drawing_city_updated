@@ -62,6 +62,13 @@ class PaymentModel {
     );
   }
 
+  /// A payment counts as paid only after trusted provider confirmation.
+  bool get isProviderVerified =>
+      status.toLowerCase() == 'approved' &&
+      (providerStatus ?? '').toLowerCase() == 'successful' &&
+      amount == 50.0 &&
+      ['AIRTEL', 'MTN'].contains((provider ?? '').toUpperCase());
+
   Map<String, dynamic> toMap() {
     return {
       'userId': userId,
