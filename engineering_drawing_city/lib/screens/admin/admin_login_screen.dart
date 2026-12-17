@@ -618,52 +618,77 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen>
     },
   );
 
-  /// Students without active paid access are shown here, including free-access users.
+  /// Students without verified paid access are shown here, including free-access users.
   Widget _unpaidUsers() => StreamBuilder<List<UserModel>>(
     stream: _db.getAllUsers(),
     builder: (context, userSnapshot) {
-      final students = (userSnapshot.data ?? const <UserModel>[]).where((user) => user.role != 'admin').toList();
+      final students = (userSnapshot.data ?? const <UserModel>[])
+          .where((user) => user.role != 'admin').toList();
       return StreamBuilder<List<SubscriptionModel>>(
         stream: _db.getAllSubscriptions(),
         builder: (context, subscriptionSnapshot) {
-          final subscriptions = {for (final item in subscriptionSnapshot.data ?? const <SubscriptionModel>[]) item.userId: item};
-          final now = DateTime.now();
-          final unpaid = students.where((user) {
-            final sub = subscriptions[user.uid];
-            final paidActive = sub != null && sub.source != 'admin_free' && sub.amount > 0 &&
-                sub.status == 'active' && sub.expiryDate.isAfter(now);
-            return !paidActive;
-          }).toList()..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
-          return _page(Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            _heading('Unpaid students', 'Students without an active paid subscription. Grant complimentary access for 30 days at no charge.'),
-            if (userSnapshot.hasError || subscriptionSnapshot.hasError)
-              const Text('Could not load student or subscription records. Check Firebase permissions and connectivity.'),
-            if (unpaid.isEmpty)
-              const Card(child: Padding(padding: EdgeInsets.all(28), child: Center(child: Text('All students currently have paid access.'))))
-            else ...unpaid.map((user) {
-              final sub = subscriptions[user.uid];
-              final freeActive = sub != null && sub.source == 'admin_free' && sub.status == 'active' && sub.expiryDate.isAfter(now);
-              final anyActive = sub != null && sub.status == 'active' && sub.expiryDate.isAfter(now);
-              final expiry = sub?.expiryDate.toLocal().toString().split(' ').first;
-              return Card(margin: const EdgeInsets.only(bottom: 10), child: ListTile(
-                leading: const Icon(Icons.person_outline, color: AppTheme.primaryBlue),
-                title: Text(user.name.isEmpty ? 'Unnamed student' : user.name, style: const TextStyle(fontWeight: FontWeight.bold)),
-                subtitle: Text(user.email +
-                  (user.phoneNumber?.isNotEmpty == true ? '\n' + user.phoneNumber! : '') +
-                  (freeActive ? '\nComplimentary access active until ' + expiry! :
-                    (anyActive ? '\nExisting access active until ' + expiry! :
-                      (expiry == null ? '\nNo subscription record' : '\nLast access expired: ' + expiry)))),
-                isThreeLine: true,
-                trailing: user.isSuspended ? _chip('SUSPENDED', AppTheme.errorRed) :
-                  (anyActive ? _chip(freeActive ? 'FREE ACTIVE' : 'ACCESS ACTIVE', AppTheme.successGreen) :
-                    ElevatedButton.icon(
-                      onPressed: () => _activateFreeAccess(user),
-                      icon: const Icon(Icons.card_giftcard, size: 18),
-                      label: const Text('Free 30 days'),
-                    )),
-              ));
-            }),
-          ]));
+          final subscriptions = {
+            for (final item in subscriptionSnapshot.data ?? const <SubscriptionModel>[]) item.userId: item,
+          };
+          return StreamBuilder<List<PaymentModel>>(
+            stream: _db.getAllPayments(),
+            builder: (context, paymentSnapshot) {
+              final verifiedPaidUserIds = (paymentSnapshot.data ?? const <PaymentModel>[])
+                  .where((payment) => payment.isProviderVerified)
+                  .map((payment) => payment.userId).toSet();
+              final now = DateTime.now();
+              final unpaid = students.where((user) {
+                final sub = subscriptions[user.uid];
+                final paidActive = sub != null &&
+                    sub.source != 'admin_free' &&
+                    sub.amount > 0 &&
+                    sub.status == 'active' &&
+                    sub.expiryDate.isAfter(now) &&
+                    verifiedPaidUserIds.contains(user.uid);
+                return !paidActive;
+              }).toList()
+                ..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
+              return _page(Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                _heading('Unpaid students', 'Students without an active provider-verified paid subscription. Grant complimentary access for 30 days at no charge.'),
+                if (userSnapshot.hasError || subscriptionSnapshot.hasError || paymentSnapshot.hasError)
+                  const Text('Could not load student, subscription or payment records. Check Firebase permissions and connectivity.'),
+                if (unpaid.isEmpty)
+                  const Card(child: Padding(padding: EdgeInsets.all(28), child: Center(child: Text('All students currently have verified paid access.'))))
+                else
+                  ...unpaid.map((user) {
+                    final sub = subscriptions[user.uid];
+                    final freeActive = sub != null &&
+                        sub.source == 'admin_free' &&
+                        sub.status == 'active' &&
+                        sub.expiryDate.isAfter(now);
+                    final anyActive = sub != null &&
+                        sub.status == 'active' &&
+                        sub.expiryDate.isAfter(now);
+                    final expiry = sub?.expiryDate.toLocal().toString().split(' ').first;
+                    return Card(margin: const EdgeInsets.only(bottom: 10), child: ListTile(
+                      leading: const Icon(Icons.person_outline, color: AppTheme.primaryBlue),
+                      title: Text(user.name.isEmpty ? 'Unnamed student' : user.name,
+                        style: const TextStyle(fontWeight: FontWeight.bold)),
+                      subtitle: Text(user.email +
+                        (user.phoneNumber?.isNotEmpty == true ? '\\n' + user.phoneNumber! : '') +
+                        (freeActive ? '\\nComplimentary access active until ' + expiry! :
+                          (anyActive ? '\\nExisting access active until ' + expiry! :
+                            (expiry == null ? '\\nNo subscription record' : '\\nLast access expired: ' + expiry)))),
+                      isThreeLine: true,
+                      trailing: user.isSuspended
+                        ? _chip('SUSPENDED', AppTheme.errorRed)
+                        : (anyActive
+                          ? _chip(freeActive ? 'FREE ACTIVE' : 'UNVERIFIED ACCESS', AppTheme.successGreen)
+                          : ElevatedButton.icon(
+                              onPressed: () => _activateFreeAccess(user),
+                              icon: const Icon(Icons.card_giftcard, size: 18),
+                              label: const Text('Free 30 days'),
+                            )),
+                    ));
+                  }),
+              ]));
+            },
+          );
         },
       );
     },
