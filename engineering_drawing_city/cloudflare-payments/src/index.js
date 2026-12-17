@@ -95,7 +95,8 @@ async function saveSubscription(env, uid, paymentId, approvedAt) {
   await upsertDocument(env, "subscriptions", uid, {
     userId: fsString(uid), status: fsString("active"), startDate: fsTimestamp(now),
     expiryDate: fsTimestamp(new Date(now.getTime() + 30 * 86400000)), amount: fsInt(50),
-    paymentReference: fsString(paymentId), approvedBy: fsString("verified-provider"), createdAt: fsTimestamp(now),
+    paymentReference: fsString(paymentId), source: fsString("payment"),
+    approvedBy: fsString("verified-provider"), createdAt: fsTimestamp(now),
   });
 }
 
