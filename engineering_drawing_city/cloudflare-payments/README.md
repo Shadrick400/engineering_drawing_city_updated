@@ -35,6 +35,19 @@ For an API-based wallet prompt, the backend needs approved merchant collection c
 
 The Firebase project ID and browser origin allow-list are non-secret configuration. Provider API base URLs and environment names are configuration values but are intentionally left as placeholders until confirmed in the provider's own portal. Real credentials must be stored as Cloudflare Worker secrets, never in Flutter, Git, or a committed file.
 
+## Admin subscriptions and complimentary access
+
+The administrator console separates provider-verified paid transactions from students
+without an active paid subscription. A payment is counted as paid only when the trusted
+backend records an approved transaction, a successful provider status, the configured
+K50 ZMW amount, and an AIRTEL or MTN provider.
+
+Administrators can grant a student one complimentary 30-day access period from the
+Unpaid page. This writes a subscription with `source=admin_free` and `amount=0`;
+it does not create a payment record or count the student as paid. A student with
+unexpired access cannot be granted another complimentary period until that access
+expires. Complimentary access does not enable or require the mobile-money Worker.
+
 ## Safe defaults
 
 - `PAYMENTS_ENABLED=false` in `wrangler.toml` and `.dev.vars.example`.

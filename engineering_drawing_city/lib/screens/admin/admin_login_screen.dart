@@ -205,7 +205,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen>
   @override
   void initState() {
     super.initState();
-    _tabs = TabController(length: 6, vsync: this);
+    _tabs = TabController(length: 8, vsync: this);
     final user = _auth.currentUser;
     if (user != null && user.role == 'admin') _db.watchSubscription(user.uid);
   }
@@ -255,6 +255,8 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen>
             Tab(icon: Icon(Icons.dashboard_outlined), text: 'Overview'),
             Tab(icon: Icon(Icons.ondemand_video), text: 'Videos'),
             Tab(icon: Icon(Icons.people_outline), text: 'Students'),
+            Tab(icon: Icon(Icons.check_circle_outline), text: 'Paid'),
+            Tab(icon: Icon(Icons.hourglass_empty), text: 'Unpaid'),
             Tab(icon: Icon(Icons.workspace_premium_outlined), text: 'Subscriptions'),
             Tab(icon: Icon(Icons.payments_outlined), text: 'Payments'),
             Tab(icon: Icon(Icons.settings_outlined), text: 'Settings'),
@@ -262,8 +264,8 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen>
         ),
       ),
       body: TabBarView(controller: _tabs, children: [
-        _overview(), _videos(), _students(), _subscriptions(), _payments(),
-        _AdminSettingsTab(firestore: _db),
+        _overview(), _videos(), _students(), _paidUsers(), _unpaidUsers(),
+        _subscriptions(), _payments(), _AdminSettingsTab(firestore: _db),
       ]),
     );
   }
@@ -337,7 +339,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen>
                   Wrap(spacing: 8, children: [
                     OutlinedButton.icon(onPressed: () => _tabs.animateTo(1), icon: const Icon(Icons.video_call), label: const Text('Manage videos')),
                     OutlinedButton.icon(onPressed: () => _tabs.animateTo(2), icon: const Icon(Icons.people_outline), label: const Text('Manage students')),
-                    OutlinedButton.icon(onPressed: () => _tabs.animateTo(3), icon: const Icon(Icons.workspace_premium), label: const Text('Subscriptions')),
+                    OutlinedButton.icon(onPressed: () => _tabs.animateTo(5), icon: const Icon(Icons.workspace_premium), label: const Text('Subscriptions')),
                   ]),
                 ],
               ))),
@@ -566,6 +568,159 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen>
     catch (e) { _message('Could not reactivate account: $e'); }
   }
 
+
+  /// Shows only transactions confirmed by the trusted Airtel/MTN backend.
+  Widget _paidUsers() => StreamBuilder<List<UserModel>>(
+    stream: _db.getAllUsers(),
+    builder: (context, userSnapshot) {
+      final users = {for (final user in userSnapshot.data ?? const <UserModel>[]) user.uid: user};
+      return StreamBuilder<List<SubscriptionModel>>(
+        stream: _db.getAllSubscriptions(),
+        builder: (context, subscriptionSnapshot) {
+          final subscriptions = {for (final item in subscriptionSnapshot.data ?? const <SubscriptionModel>[]) item.userId: item};
+          return StreamBuilder<List<PaymentModel>>(
+            stream: _db.getAllPayments(),
+            builder: (context, paymentSnapshot) {
+              final payments = (paymentSnapshot.data ?? const <PaymentModel>[])
+                  .where((payment) => payment.isProviderVerified).toList()
+                ..sort((a, b) => b.submittedAt.compareTo(a.submittedAt));
+              return _page(Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                _heading('Paid students', 'Transactions confirmed by Airtel Money or MTN MoMo. Unverified requests are never counted as paid.'),
+                if (paymentSnapshot.hasError || userSnapshot.hasError || subscriptionSnapshot.hasError)
+                  const Text('Could not load all payment information. Check Firebase permissions and connectivity.'),
+                if (payments.isEmpty)
+                  const Card(child: Padding(padding: EdgeInsets.all(28), child: Center(child: Text('No provider-verified payments yet.'))))
+                else ...payments.map((payment) {
+                  final user = users[payment.userId];
+                  final subscription = subscriptions[payment.userId];
+                  final active = subscription != null && subscription.status == 'active' && subscription.expiryDate.isAfter(DateTime.now());
+                  final name = user?.name.isNotEmpty == true ? user!.name : payment.userId;
+                  return Card(margin: const EdgeInsets.only(bottom: 10), child: ListTile(
+                    leading: const Icon(Icons.verified, color: AppTheme.successGreen),
+                    title: Text(name, style: const TextStyle(fontWeight: FontWeight.bold)),
+                    subtitle: Text(
+                      (user?.email.isNotEmpty == true ? user!.email + '\n' : '') +
+                      (payment.provider ?? 'Mobile money') + ' • K' + payment.amount.toStringAsFixed(2) +
+                      '\nReference: ' + (payment.providerReference ?? payment.paymentReference) +
+                      '\nPaid: ' + payment.submittedAt.toLocal().toString().substring(0, 16) +
+                      (subscription == null ? '\nSubscription record not found' :
+                        '\nAccess: ' + (active ? 'Active until ' : 'Expired on ') + subscription.expiryDate.toLocal().toString().split(' ').first),
+                    ),
+                    isThreeLine: true,
+                    trailing: _chip('VERIFIED', AppTheme.successGreen),
+                  ));
+                }),
+              ]));
+            },
+          );
+        },
+      );
+    },
+  );
+
+  /// Students without verified paid access are shown here, including free-access users.
+  Widget _unpaidUsers() => StreamBuilder<List<UserModel>>(
+    stream: _db.getAllUsers(),
+    builder: (context, userSnapshot) {
+      final students = (userSnapshot.data ?? const <UserModel>[])
+          .where((user) => user.role != 'admin').toList();
+      return StreamBuilder<List<SubscriptionModel>>(
+        stream: _db.getAllSubscriptions(),
+        builder: (context, subscriptionSnapshot) {
+          final subscriptions = {
+            for (final item in subscriptionSnapshot.data ?? const <SubscriptionModel>[]) item.userId: item,
+          };
+          return StreamBuilder<List<PaymentModel>>(
+            stream: _db.getAllPayments(),
+            builder: (context, paymentSnapshot) {
+              final verifiedPaidUserIds = (paymentSnapshot.data ?? const <PaymentModel>[])
+                  .where((payment) => payment.isProviderVerified)
+                  .map((payment) => payment.userId).toSet();
+              final now = DateTime.now();
+              final unpaid = students.where((user) {
+                final sub = subscriptions[user.uid];
+                final paidActive = sub != null &&
+                    sub.source != 'admin_free' &&
+                    sub.amount > 0 &&
+                    sub.status == 'active' &&
+                    sub.expiryDate.isAfter(now) &&
+                    verifiedPaidUserIds.contains(user.uid);
+                return !paidActive;
+              }).toList()
+                ..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
+              return _page(Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                _heading('Unpaid students', 'Students without an active provider-verified paid subscription. Grant complimentary access for 30 days at no charge.'),
+                if (userSnapshot.hasError || subscriptionSnapshot.hasError || paymentSnapshot.hasError)
+                  const Text('Could not load student, subscription or payment records. Check Firebase permissions and connectivity.'),
+                if (unpaid.isEmpty)
+                  const Card(child: Padding(padding: EdgeInsets.all(28), child: Center(child: Text('All students currently have verified paid access.'))))
+                else
+                  ...unpaid.map((user) {
+                    final sub = subscriptions[user.uid];
+                    final freeActive = sub != null &&
+                        sub.source == 'admin_free' &&
+                        sub.status == 'active' &&
+                        sub.expiryDate.isAfter(now);
+                    final anyActive = sub != null &&
+                        sub.status == 'active' &&
+                        sub.expiryDate.isAfter(now);
+                    final expiry = sub?.expiryDate.toLocal().toString().split(' ').first;
+                    return Card(margin: const EdgeInsets.only(bottom: 10), child: ListTile(
+                      leading: const Icon(Icons.person_outline, color: AppTheme.primaryBlue),
+                      title: Text(user.name.isEmpty ? 'Unnamed student' : user.name,
+                        style: const TextStyle(fontWeight: FontWeight.bold)),
+                      subtitle: Text(user.email +
+                        (user.phoneNumber?.isNotEmpty == true ? '\n' + user.phoneNumber! : '') +
+                        (freeActive ? '\nComplimentary access active until ' + expiry! :
+                          (anyActive ? '\nExisting access active until ' + expiry! :
+                            (expiry == null ? '\nNo subscription record' : '\nLast access expired: ' + expiry)))),
+                      isThreeLine: true,
+                      trailing: user.isSuspended
+                        ? _chip('SUSPENDED', AppTheme.errorRed)
+                        : (anyActive
+                          ? _chip(freeActive ? 'FREE ACTIVE' : 'UNVERIFIED ACCESS', AppTheme.successGreen)
+                          : ElevatedButton.icon(
+                              onPressed: () => _activateFreeAccess(user),
+                              icon: const Icon(Icons.card_giftcard, size: 18),
+                              label: const Text('Free 30 days'),
+                            )),
+                    ));
+                  }),
+              ]));
+            },
+          );
+        },
+      );
+    },
+  );
+
+  Future<void> _activateFreeAccess(UserModel user) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Grant 30 days of free access?'),
+        content: Text('This will activate video access for ' +
+          (user.name.isEmpty ? user.email : user.name) +
+          ' for 30 days at no charge. No payment will be created or marked as paid.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+          ElevatedButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Activate free access')),
+        ],
+      ),
+    );
+    if (ok != true) return;
+    try {
+      final admin = _auth.currentUser;
+      await _db.activateFreeSubscription(
+        userId: user.uid,
+        approvedBy: admin?.name.isNotEmpty == true ? admin!.name : (admin?.uid ?? 'admin'),
+      );
+      _message('Free 30-day access activated for ' + (user.name.isEmpty ? user.email : user.name) + '.');
+    } catch (e) {
+      _message('Could not activate free access: ' + e.toString().replaceFirst('Exception: ', ''));
+    }
+  }
+
   Widget _subscriptions() => StreamBuilder<List<SubscriptionModel>>(
     stream: _db.getAllSubscriptions(),
     builder: (context, ss) => StreamBuilder<List<UserModel>>(
@@ -584,7 +739,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen>
             return Card(margin: const EdgeInsets.only(bottom: 10), child: ListTile(
               leading: Icon(active ? Icons.verified : Icons.history, color: active ? AppTheme.successGreen : Colors.grey),
               title: Text(name, style: const TextStyle(fontWeight: FontWeight.bold)),
-              subtitle: Text('K' + s.amount.toStringAsFixed(2) + ' • ' + s.paymentReference +
+              subtitle: Text((s.source == 'admin_free' ? 'Complimentary • K0.00' : 'K' + s.amount.toStringAsFixed(2)) + ' • ' + s.paymentReference +
                 '\nStarted: ' + s.startDate.toLocal().toString().split(' ').first +
                 ' • Expires: ' + s.expiryDate.toLocal().toString().split(' ').first),
               isThreeLine: true,
@@ -617,9 +772,9 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen>
             else
               ...payments.map((p) {
                 final status = p.status.toLowerCase();
-                final color = status == 'approved' || status == 'successful'
-                    ? AppTheme.successGreen
-                    : (status == 'rejected' || status == 'failed' ? AppTheme.errorRed : Colors.orange);
+                final verified = p.isProviderVerified;
+                final color = verified ? AppTheme.successGreen :
+                    (status == 'rejected' || status == 'failed' ? AppTheme.errorRed : Colors.orange);
                 final provider = (p.provider ?? '').toUpperCase();
                 final providerColor = provider == 'AIRTEL'
                     ? const Color(0xFFE60000)
@@ -646,7 +801,8 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen>
                       '\nProvider status: ' + (p.providerStatus ?? p.status),
                     ),
                     isThreeLine: true,
-                    trailing: _chip(status.toUpperCase(), color),
+                    trailing: _chip(verified ? 'VERIFIED' :
+                      ((status == 'approved' || status == 'successful') ? 'UNVERIFIED' : status.toUpperCase()), color),
                   ),
                 );
               }),

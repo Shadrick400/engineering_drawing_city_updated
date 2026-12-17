@@ -733,15 +733,6 @@ class FirestoreService {
   }
 
   // ================= SUBSCRIPTIONS =================
-  Future<void> saveSubscription(SubscriptionModel subscription) async {
-    await _db
-        .collection('subscriptions')
-        .doc(subscription.userId)
-        .set(subscription.toMap());
-    _subscriptions[subscription.userId] = subscription;
-    _subscriptionsController.add(_subscriptions.values.toList());
-  }
-
   Future<void> _migrateLegacySubscriptionDates() async {
     final snapshot = await _db.collection('subscriptions').get();
     for (final document in snapshot.docs) {
@@ -836,26 +827,51 @@ class FirestoreService {
         sub.expiryDate.isAfter(DateTime.now());
   }
 
-  // Activate 30 days subscription for user
-  Future<SubscriptionModel> activateSubscription({
+
+  /// Grants complimentary 30-day access without creating a payment record.
+  Future<SubscriptionModel> activateFreeSubscription({
     required String userId,
-    required String paymentReference,
-    double amount = 50.0,
-    String approvedBy = 'admin',
+    required String approvedBy,
   }) async {
-    final sub = SubscriptionModel(
-      id: userId,
-      userId: userId,
-      status: 'active',
-      startDate: DateTime.now(),
-      expiryDate: DateTime.now().add(const Duration(days: 30)),
-      amount: amount,
-      paymentReference: paymentReference,
-      approvedBy: approvedBy,
-      createdAt: DateTime.now(),
-    );
-    await saveSubscription(sub);
-    return sub;
+    final admin = AuthService().currentUser;
+    if (admin == null || admin.role != 'admin') {
+      throw Exception('Administrator access is required.');
+    }
+    final userDocument = await _db.collection('users').doc(userId).get();
+    if (!userDocument.exists || userDocument.data()?['role'] == 'admin') {
+      throw Exception('Select a valid student account.');
+    }
+
+    final now = DateTime.now();
+    final reference = _db.collection('subscriptions').doc(userId);
+    late SubscriptionModel subscription;
+    await _db.runTransaction((transaction) async {
+      final existingDocument = await transaction.get(reference);
+      if (existingDocument.exists) {
+        final existing = SubscriptionModel.fromMap(
+          existingDocument.id, existingDocument.data() ?? <String, dynamic>{},
+        );
+        if (existing.status == 'active' && existing.expiryDate.isAfter(now)) {
+          throw Exception('This student already has active access.');
+        }
+      }
+      subscription = SubscriptionModel(
+        id: userId,
+        userId: userId,
+        status: 'active',
+        startDate: now,
+        expiryDate: now.add(const Duration(days: 30)),
+        amount: 0,
+        paymentReference: 'FREE-ADMIN-${now.microsecondsSinceEpoch}',
+        source: 'admin_free',
+        approvedBy: approvedBy,
+        createdAt: now,
+      );
+      transaction.set(reference, subscription.toMap());
+    });
+    _subscriptions[userId] = subscription;
+    _subscriptionsController.add(_subscriptions.values.toList());
+    return subscription;
   }
 
   // ================= PAYMENTS =================
@@ -918,78 +934,18 @@ class FirestoreService {
       ..sort((a, b) => b.submittedAt.compareTo(a.submittedAt));
   }
 
+  @Deprecated('Payments must be approved by the trusted provider backend.')
   Future<void> approvePayment(String paymentId, {String approvedBy = 'admin'}) async {
-    final document = await _db.collection('payments').doc(paymentId).get();
-    if (!document.exists || document.data() == null) {
-      throw Exception('Payment record not found.');
-    }
-
-    final payment = PaymentModel.fromMap(document.id, document.data()!);
-    if (payment.status != 'pending') {
-      throw Exception('This payment has already been reviewed.');
-    }
-
-    final updated = PaymentModel(
-      id: payment.id,
-      userId: payment.userId,
-      amount: payment.amount,
-      paymentReference: payment.paymentReference,
-      proofUrl: payment.proofUrl,
-      status: 'approved',
-      submittedAt: payment.submittedAt,
-      reviewedAt: DateTime.now(),
-      reviewedBy: approvedBy,
-      provider: payment.provider,
-      providerReference: payment.providerReference,
-      phoneLast4: payment.phoneLast4,
-      requestId: payment.requestId,
-      providerStatus: payment.providerStatus,
-      paymentMethod: payment.paymentMethod,
+    throw Exception(
+      'Administrators cannot manually approve payments. Access is activated only after provider verification.',
     );
-
-    await _db.collection('payments').doc(paymentId).set(updated.toMap());
-    _payments[paymentId] = updated;
-    await activateSubscription(
-      userId: payment.userId,
-      paymentReference: payment.paymentReference,
-      amount: payment.amount,
-      approvedBy: approvedBy,
-    );
-    _paymentsController.add(_payments.values.toList());
   }
 
+  @Deprecated('Payment outcomes are managed by the trusted provider backend.')
   Future<void> rejectPayment(String paymentId, {String rejectedBy = 'admin'}) async {
-    final document = await _db.collection('payments').doc(paymentId).get();
-    if (!document.exists || document.data() == null) {
-      throw Exception('Payment record not found.');
-    }
-
-    final payment = PaymentModel.fromMap(document.id, document.data()!);
-    if (payment.status != 'pending') {
-      throw Exception('This payment has already been reviewed.');
-    }
-
-    final updated = PaymentModel(
-      id: payment.id,
-      userId: payment.userId,
-      amount: payment.amount,
-      paymentReference: payment.paymentReference,
-      proofUrl: payment.proofUrl,
-      status: 'rejected',
-      submittedAt: payment.submittedAt,
-      reviewedAt: DateTime.now(),
-      reviewedBy: rejectedBy,
-      provider: payment.provider,
-      providerReference: payment.providerReference,
-      phoneLast4: payment.phoneLast4,
-      requestId: payment.requestId,
-      providerStatus: payment.providerStatus,
-      paymentMethod: payment.paymentMethod,
+    throw Exception(
+      'Administrators cannot manually reject or alter payment records. Payment status is managed by provider verification.',
     );
-
-    await _db.collection('payments').doc(paymentId).set(updated.toMap());
-    _payments[paymentId] = updated;
-    _paymentsController.add(_payments.values.toList());
   }
 
   // ================= APP SETTINGS =================

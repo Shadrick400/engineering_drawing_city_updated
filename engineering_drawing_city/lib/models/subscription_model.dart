@@ -8,6 +8,7 @@ class SubscriptionModel {
   final DateTime expiryDate;
   final double amount;
   final String paymentReference;
+  final String source; // 'payment' or 'admin_free'
   final String? approvedBy;
   final DateTime createdAt;
 
@@ -19,6 +20,7 @@ class SubscriptionModel {
     required this.expiryDate,
     required this.amount,
     required this.paymentReference,
+    this.source = 'payment',
     this.approvedBy,
     required this.createdAt,
   });
@@ -40,6 +42,7 @@ class SubscriptionModel {
       expiryDate: _readDate(data['expiryDate'], now.add(const Duration(days: 30))),
       amount: (data['amount'] ?? 0.0).toDouble(),
       paymentReference: data['paymentReference'] ?? '',
+      source: data['source'] as String? ?? 'payment',
       approvedBy: data['approvedBy'],
       createdAt: _readDate(data['createdAt'], now),
     );
@@ -53,6 +56,7 @@ class SubscriptionModel {
       'expiryDate': Timestamp.fromDate(expiryDate),
       'amount': amount,
       'paymentReference': paymentReference,
+      'source': source,
       'approvedBy': approvedBy,
       'createdAt': Timestamp.fromDate(createdAt),
     };

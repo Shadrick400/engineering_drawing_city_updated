@@ -16,6 +16,7 @@ void main() {
         expiryDate: expiry,
         amount: 50,
         paymentReference: 'verified-reference',
+        source: 'payment',
         createdAt: start,
       );
 
@@ -23,6 +24,7 @@ void main() {
 
       expect(map['startDate'], isA<Timestamp>());
       expect(map['expiryDate'], isA<Timestamp>());
+      expect(map['source'], 'payment');
       expect((map['expiryDate'] as Timestamp).toDate().isAtSameMomentAs(expiry), isTrue);
     });
 
@@ -39,6 +41,7 @@ void main() {
 
       expect(subscription.startDate, start);
       expect(subscription.expiryDate, expiry);
+      expect(subscription.source, 'payment');
     });
   });
 }

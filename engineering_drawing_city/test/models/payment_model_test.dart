@@ -28,6 +28,7 @@ void main() {
       expect(payment.providerStatus, 'successful');
       expect(payment.paymentMethod, 'mobile_money_push');
       expect(payment.status, 'approved');
+      expect(payment.isProviderVerified, isTrue);
       expect(payment.amount, 50.0);
       expect(payment.submittedAt.isAtSameMomentAs(submittedAt), isTrue);
     });
@@ -45,7 +46,22 @@ void main() {
       expect(payment.providerReference, isNull);
       expect(payment.providerStatus, isNull);
       expect(payment.status, 'pending');
+      expect(payment.isProviderVerified, isFalse);
       expect(payment.submittedAt, submittedAt);
+    });
+
+
+    test('does not count an admin-approved record without provider confirmation as paid', () {
+      final payment = PaymentModel.fromMap('unverified-payment', {
+        'userId': 'student-4',
+        'amount': 50,
+        'paymentReference': 'manual-reference',
+        'status': 'approved',
+        'provider': 'MTN',
+        'submittedAt': submittedAt.toIso8601String(),
+      });
+
+      expect(payment.isProviderVerified, isFalse);
     });
 
     test('serializes provider details for round-trip reads', () {

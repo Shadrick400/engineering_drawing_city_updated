@@ -76,7 +76,12 @@ service cloud.firestore {
     match /subscriptions/{subscriptionId} {
       allow read: if signedIn()
         && (resource.data.userId == request.auth.uid || isAdmin());
-      allow create, update, delete: if isAdmin();
+      // Admin clients may grant complimentary access only. Paid subscriptions
+      // are written by the trusted payment backend using its service account.
+      allow create, update: if isAdmin()
+        && request.resource.data.source == 'admin_free'
+        && request.resource.data.amount == 0;
+      allow delete: if false;
     }
 
     match /payments/{paymentId} {
@@ -86,7 +91,9 @@ service cloud.firestore {
         && request.resource.data.userId == request.auth.uid
         && request.resource.data.status == 'pending'
         && !hasActiveSubscription();
-      allow update, delete: if isAdmin();
+      // Payment status is written only by the trusted payment backend.
+      // Admin clients may inspect records but cannot manually mark them paid.
+      allow update, delete: if false;
     }
   }
 }
