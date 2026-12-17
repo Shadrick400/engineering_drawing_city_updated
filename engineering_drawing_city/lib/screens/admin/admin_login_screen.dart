@@ -3,6 +3,8 @@ import 'package:youtube_player_flutter/youtube_player_flutter.dart';
 
 import 'package:engineering_drawing_city/models/app_settings_model.dart';
 import 'package:engineering_drawing_city/models/payment_model.dart';
+import 'package:engineering_drawing_city/models/subscription_model.dart';
+import 'package:engineering_drawing_city/models/user_model.dart';
 import 'package:engineering_drawing_city/models/video_model.dart';
 import 'package:engineering_drawing_city/services/firebase_service.dart';
 import 'package:engineering_drawing_city/theme/app_theme.dart';
@@ -119,7 +121,7 @@ class _AdminLoginScreenState extends State<AdminLoginScreen> {
                       ),
                       const SizedBox(height: 6),
                       const Text(
-                        'Course, Video & Payment Verification Console',
+                        'Manage videos, students and subscriptions',
                         textAlign: TextAlign.center,
                         style: TextStyle(fontSize: 12, color: AppTheme.textMuted),
                       ),
@@ -139,7 +141,7 @@ class _AdminLoginScreenState extends State<AdminLoginScreen> {
                         controller: _passwordController,
                         obscureText: true,
                         decoration: const InputDecoration(
-                          labelText: 'Master Password',
+                          labelText: 'Admin Password',
                           prefixIcon: Icon(Icons.lock_outline, color: AppTheme.primaryBlue),
                         ),
                         validator: (value) =>
@@ -186,1224 +188,564 @@ class _AdminLoginScreenState extends State<AdminLoginScreen> {
   }
 }
 
+
 class AdminDashboardScreen extends StatefulWidget {
   static const String routeName = '/admin-dashboard';
   const AdminDashboardScreen({super.key});
-
   @override
   State<AdminDashboardScreen> createState() => _AdminDashboardScreenState();
 }
 
 class _AdminDashboardScreenState extends State<AdminDashboardScreen>
     with SingleTickerProviderStateMixin {
-  late TabController _tabController;
-  final FirestoreService _firestoreService = FirestoreService();
-  final AuthService _authService = AuthService();
+  late final TabController _tabs;
+  final FirestoreService _db = FirestoreService();
+  final AuthService _auth = AuthService();
 
   @override
   void initState() {
     super.initState();
-    _tabController = TabController(length: 6, vsync: this);
+    _tabs = TabController(length: 6, vsync: this);
+    final user = _auth.currentUser;
+    if (user != null && user.role == 'admin') _db.watchSubscription(user.uid);
   }
 
   @override
   void dispose() {
-    _tabController.dispose();
+    _tabs.dispose();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
+    final admin = _auth.currentUser;
+    if (admin == null || admin.role != 'admin') {
+      return const Scaffold(body: Center(child: Text('Administrator access is required.')));
+    }
     return Scaffold(
-      backgroundColor: const Color(0xFFF1F5F9),
+      backgroundColor: const Color(0xFFF4F7FB),
       appBar: AppBar(
-        backgroundColor: const Color(0xFF0F172A),
-        title: const Row(
-          children: [
-            Icon(Icons.admin_panel_settings, color: AppTheme.accentGold),
-            SizedBox(width: 10),
-            Text('Admin Management Console'),
-          ],
-        ),
+        backgroundColor: AppTheme.darkNavy,
+        foregroundColor: Colors.white,
+        title: const Row(children: [
+          Icon(Icons.admin_panel_settings, color: AppTheme.accentGold),
+          SizedBox(width: 10),
+          Text('Engineering Drawing City'),
+        ]),
         actions: [
-          TextButton.icon(
-            style: TextButton.styleFrom(foregroundColor: AppTheme.accentCyan),
-            icon: const Icon(Icons.school, size: 18),
-            label: const Text('Student View'),
-            onPressed: () => Navigator.pushReplacementNamed(context, '/home'),
+          Center(child: Text(admin.name.isEmpty ? 'Administrator' : admin.name,
+            style: const TextStyle(color: Colors.white70, fontSize: 12))),
+          IconButton(
+            tooltip: 'Sign out',
+            icon: const Icon(Icons.logout),
+            onPressed: () async {
+              await _auth.signOut();
+              if (!mounted) return;
+              Navigator.pushNamedAndRemoveUntil(context, '/admin-login', (route) => false);
+            },
           ),
-          const SizedBox(width: 8),
         ],
         bottom: TabBar(
-          controller: _tabController,
+          controller: _tabs,
+          isScrollable: true,
           indicatorColor: AppTheme.accentGold,
           labelColor: AppTheme.accentGold,
           unselectedLabelColor: Colors.white70,
-          isScrollable: true,
           tabs: const [
             Tab(icon: Icon(Icons.dashboard_outlined), text: 'Overview'),
-            Tab(icon: Icon(Icons.payments_outlined), text: 'Payments'),
             Tab(icon: Icon(Icons.ondemand_video), text: 'Videos'),
-            Tab(icon: Icon(Icons.people_outlined), text: 'Students'),
-            Tab(icon: Icon(Icons.block_outlined), text: 'Suspended'),
+            Tab(icon: Icon(Icons.people_outline), text: 'Students'),
+            Tab(icon: Icon(Icons.workspace_premium_outlined), text: 'Subscriptions'),
+            Tab(icon: Icon(Icons.payments_outlined), text: 'Payments'),
             Tab(icon: Icon(Icons.settings_outlined), text: 'Settings'),
           ],
         ),
       ),
-      body: TabBarView(
-        controller: _tabController,
-        children: [
-          _buildOverviewTab(),
-          _buildPaymentsTab(),
-          _buildVideosTab(),
-          _buildUsersTab(),
-          _buildSuspendedUsersTab(),
-          _buildSettingsTab(),
-        ],
-      ),
+      body: TabBarView(controller: _tabs, children: [
+        _overview(), _videos(), _students(), _subscriptions(), _payments(),
+        _AdminSettingsTab(firestore: _db),
+      ]),
     );
   }
 
-  Widget _buildOverviewTab() {
-    final videos = _firestoreService.getVideosSync();
-    final payments = _firestoreService.getAllPaymentsSync();
-    final pendingCount = payments.where((p) => p.status == 'pending').length;
-    final approvedCount = payments.where((p) => p.status == 'approved').length;
-    final users = _authService.getAllUsers();
-    final suspendedCount = users.where((u) => u.isSuspended).length;
+  Widget _page(Widget child) => SingleChildScrollView(
+    padding: const EdgeInsets.all(20),
+    child: Center(child: ConstrainedBox(
+      constraints: const BoxConstraints(maxWidth: 1100), child: child,
+    )),
+  );
 
-    return SingleChildScrollView(
-      padding: const EdgeInsets.all(24),
-      child: Center(
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 1000),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              const Text(
-                'Portal Metrics & Performance',
-                style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold, color: AppTheme.darkNavy),
-              ),
-              const SizedBox(height: 18),
-              Wrap(
-                spacing: 16,
-                runSpacing: 16,
-                children: [
-                  _buildStatCard('Video Lessons', '${videos.length}', Icons.ondemand_video, AppTheme.accentCyan),
-                  _buildStatCard('Pending Payments', '$pendingCount', Icons.pending_actions, Colors.orange),
-                  _buildStatCard('Approved Passes', '$approvedCount', Icons.verified, AppTheme.successGreen),
-                  if (suspendedCount > 0)
-                    _buildStatCard('Suspended Users', '$suspendedCount', Icons.block, AppTheme.errorRed),
+  Widget _heading(String title, String subtitle) => Padding(
+    padding: const EdgeInsets.only(bottom: 18),
+    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      Text(title, style: const TextStyle(color: AppTheme.darkNavy, fontSize: 21, fontWeight: FontWeight.bold)),
+      const SizedBox(height: 5),
+      Text(subtitle, style: const TextStyle(color: AppTheme.textMuted, fontSize: 13)),
+    ]),
+  );
+
+  Widget _chip(String text, Color color) => Container(
+    padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
+    decoration: BoxDecoration(color: color.withValues(alpha: 0.10), borderRadius: BorderRadius.circular(20)),
+    child: Text(text, style: TextStyle(color: color, fontSize: 10, fontWeight: FontWeight.bold)),
+  );
+
+  Widget _stat(String label, String value, IconData icon, Color color) => Container(
+    width: 220, padding: const EdgeInsets.all(18),
+    decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(16),
+      border: Border.all(color: const Color(0xFFE6EBF2))),
+    child: Row(children: [
+      Icon(icon, color: color, size: 30),
+      const SizedBox(width: 12),
+      Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Text(value, style: const TextStyle(color: AppTheme.darkNavy, fontSize: 23, fontWeight: FontWeight.bold)),
+        Text(label, style: const TextStyle(color: AppTheme.textMuted, fontSize: 11)),
+      ])),
+    ]),
+  );
+
+  Widget _overview() => StreamBuilder<List<UserModel>>(
+    stream: _db.getAllUsers(),
+    builder: (context, us) => StreamBuilder<List<VideoModel>>(
+      stream: _db.getVideos(),
+      builder: (context, vs) => StreamBuilder<List<PaymentModel>>(
+        stream: _db.getAllPayments(),
+        builder: (context, ps) => StreamBuilder<List<SubscriptionModel>>(
+          stream: _db.getAllSubscriptions(),
+          builder: (context, ss) {
+            final users = us.data ?? const <UserModel>[];
+            final videos = vs.data ?? const <VideoModel>[];
+            final payments = ps.data ?? const <PaymentModel>[];
+            final subs = ss.data ?? const <SubscriptionModel>[];
+            final now = DateTime.now();
+            return _page(Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              _heading('Admin overview', 'Live platform information. No demo accounts or sample lessons.'),
+              Wrap(spacing: 12, runSpacing: 12, children: [
+                _stat('Registered students', users.where((u) => u.role != 'admin').length.toString(), Icons.people_outline, AppTheme.primaryBlue),
+                _stat('Published videos', videos.where((v) => v.isPublished).length.toString(), Icons.ondemand_video, AppTheme.accentCyan),
+                _stat('Active subscriptions', subs.where((s) => s.status == 'active' && s.expiryDate.isAfter(now)).length.toString(), Icons.verified, AppTheme.successGreen),
+                _stat('Pending payments', payments.where((p) => p.status == 'pending').length.toString(), Icons.pending_actions, Colors.orange),
+              ]),
+              const SizedBox(height: 22),
+              Card(child: Padding(padding: const EdgeInsets.all(18), child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  const Text('Video-only learning platform', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: AppTheme.darkNavy)),
+                  const SizedBox(height: 8),
+                  const Text('Publish your own lessons under Engineering Drawing or AutoCAD. Books, past papers and demo course content are not part of the platform.',
+                    style: TextStyle(color: AppTheme.textMuted, height: 1.4)),
+                  const SizedBox(height: 12),
+                  Wrap(spacing: 8, children: [
+                    OutlinedButton.icon(onPressed: () => _tabs.animateTo(1), icon: const Icon(Icons.video_call), label: const Text('Manage videos')),
+                    OutlinedButton.icon(onPressed: () => _tabs.animateTo(2), icon: const Icon(Icons.people_outline), label: const Text('Manage students')),
+                    OutlinedButton.icon(onPressed: () => _tabs.animateTo(3), icon: const Icon(Icons.workspace_premium), label: const Text('Subscriptions')),
+                  ]),
                 ],
-              ),
-              const SizedBox(height: 32),
-              Card(
-                elevation: 2,
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-                child: Padding(
-                  padding: const EdgeInsets.all(20),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      const Text(
-                        'Quick Admin Actions',
-                        style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
-                      ),
-                      const SizedBox(height: 14),
-                      Wrap(
-                        spacing: 12,
-                        runSpacing: 12,
-                        children: [
-                          ElevatedButton.icon(
-                            style: ElevatedButton.styleFrom(backgroundColor: AppTheme.accentCyan),
-                            icon: const Icon(Icons.video_call),
-                            label: const Text('Add Video Lesson'),
-                            onPressed: () => _showAddVideoDialog(),
-                          ),
-                          ElevatedButton.icon(
-                            style: ElevatedButton.styleFrom(backgroundColor: AppTheme.successGreen),
-                            icon: const Icon(Icons.check_circle_outline),
-                            label: const Text('Review Payments'),
-                            onPressed: () => _tabController.animateTo(1),
-                          ),
-                        ],
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            ],
-          ),
+              ))),
+              if (us.hasError || vs.hasError || ps.hasError || ss.hasError)
+                const Text('Some live data could not be loaded. Check admin permissions and Firebase connectivity.',
+                  style: TextStyle(color: AppTheme.errorRed)),
+            ]));
+          },
         ),
       ),
-    );
-  }
+    ),
+  );
 
-  Widget _buildStatCard(String label, String value, IconData icon, Color color) {
-    return Container(
-      width: 220,
-      padding: const EdgeInsets.all(20),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(16),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withOpacity(0.04),
-            blurRadius: 10,
-            offset: const Offset(0, 4),
-          ),
-        ],
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Text(label, style: const TextStyle(fontSize: 12, color: AppTheme.textMuted)),
-              Icon(icon, color: color, size: 22),
-            ],
-          ),
-          const SizedBox(height: 12),
-          Text(
-            value,
-            style: TextStyle(fontSize: 28, fontWeight: FontWeight.bold, color: color),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildPaymentsTab() {
-    return StreamBuilder<List<PaymentModel>>(
-      stream: _firestoreService.getAllPayments(),
-      builder: (context, snapshot) {
-        final payments =
-            snapshot.data ?? _firestoreService.getAllPaymentsSync();
-        return _buildPaymentsContent(payments);
-      },
-    );
-  }
-
-  Widget _buildPaymentsContent(List<PaymentModel> payments) {
-    return SingleChildScrollView(
-      padding: const EdgeInsets.all(24),
-      child: Center(
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 950),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              const Text(
-                'Student Subscription Payments',
-                style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold, color: AppTheme.darkNavy),
-              ),
-              const SizedBox(height: 6),
-              const Text(
-                'Approve submitted Mobile Money & bank transaction IDs to activate 30-day student passes.',
-                style: TextStyle(color: AppTheme.textMuted, fontSize: 13),
-              ),
-              const SizedBox(height: 20),
-              if (payments.isEmpty)
-                const Card(
-                  child: Padding(
-                    padding: EdgeInsets.all(32.0),
-                    child: Center(child: Text('No payment submissions recorded yet.')),
-                  ),
-                )
-              else
-                ListView.separated(
-                  shrinkWrap: true,
-                  physics: const NeverScrollableScrollPhysics(),
-                  itemCount: payments.length,
-                  separatorBuilder: (c, i) => const SizedBox(height: 12),
-                  itemBuilder: (context, index) {
-                    final p = payments[index];
-                    final isPending = p.status == 'pending';
-
-                    return Card(
-                      elevation: 2,
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-                      child: Padding(
-                        padding: const EdgeInsets.all(18.0),
-                        child: Row(
-                          children: [
-                            Container(
-                              padding: const EdgeInsets.all(12),
-                              decoration: BoxDecoration(
-                                color: isPending
-                                    ? Colors.orange.withOpacity(0.12)
-                                    : AppTheme.successGreen.withOpacity(0.12),
-                                shape: BoxShape.circle,
-                              ),
-                              child: Icon(
-                                isPending ? Icons.hourglass_top : Icons.check,
-                                color: isPending ? Colors.orange : AppTheme.successGreen,
-                              ),
-                            ),
-                            const SizedBox(width: 16),
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Row(
-                                    children: [
-                                      Text(
-                                        'K${p.amount.toStringAsFixed(2)}',
-                                        style: const TextStyle(
-                                          fontSize: 16,
-                                          fontWeight: FontWeight.bold,
-                                          color: AppTheme.darkNavy,
-                                        ),
-                                      ),
-                                      const SizedBox(width: 8),
-                                      Container(
-                                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                                        decoration: BoxDecoration(
-                                          color: isPending ? Colors.orange : AppTheme.successGreen,
-                                          borderRadius: BorderRadius.circular(6),
-                                        ),
-                                        child: Text(
-                                          p.status.toUpperCase(),
-                                          style: const TextStyle(
-                                            color: Colors.white,
-                                            fontSize: 10,
-                                            fontWeight: FontWeight.bold,
-                                          ),
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                  const SizedBox(height: 4),
-                                  Text(
-                                    'Ref: ${p.paymentReference} • Student: ${p.userId}',
-                                    style: const TextStyle(fontSize: 12, color: Colors.black87),
-                                  ),
-                                  Text(
-                                    'Submitted: ${p.submittedAt.toLocal().toString().substring(0, 16)}',
-                                    style: const TextStyle(fontSize: 11, color: AppTheme.textMuted),
-                                  ),
-                                ],
-                              ),
-                            ),
-                            if (isPending) ...[
-                              ElevatedButton(
-                                style: ElevatedButton.styleFrom(backgroundColor: AppTheme.successGreen),
-                                onPressed: () async {
-                                  await _firestoreService.approvePayment(p.id);
-                                  setState(() {});
-                                  if (!mounted) return;
-                                  ScaffoldMessenger.of(context).showSnackBar(
-                                    SnackBar(content: Text('Payment ${p.paymentReference} approved! Subscription activated.')),
-                                  );
-                                },
-                                child: const Text('Approve Pass'),
-                              ),
-                              const SizedBox(width: 8),
-                              OutlinedButton(
-                                style: OutlinedButton.styleFrom(foregroundColor: AppTheme.errorRed),
-                                onPressed: () async {
-                                  await _firestoreService.rejectPayment(p.id);
-                                  setState(() {});
-                                },
-                                child: const Text('Reject'),
-                              ),
-                            ],
-                          ],
-                        ),
-                      ),
-                    );
-                  },
-                ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-
-  Widget _buildVideosTab() {
-    final videos = _firestoreService.getVideosSync()
-      ..sort((a, b) {
-        final categoryOrder = a.category.compareTo(b.category);
-        if (categoryOrder != 0) return categoryOrder;
-        final titleOrder = a.title.toLowerCase().compareTo(b.title.toLowerCase());
-        if (titleOrder != 0) return titleOrder;
-        return a.description.toLowerCase().compareTo(b.description.toLowerCase());
+  Widget _videos() => StreamBuilder<List<VideoModel>>(
+    stream: _db.getVideos(),
+    builder: (context, snapshot) {
+      final videos = [...?snapshot.data]..sort((a, b) {
+        final cat = a.category.toLowerCase().compareTo(b.category.toLowerCase());
+        if (cat != 0) return cat;
+        final title = a.title.toLowerCase().compareTo(b.title.toLowerCase());
+        return title != 0 ? title : a.description.toLowerCase().compareTo(b.description.toLowerCase());
       });
+      return _page(Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Row(children: [
+          Expanded(child: _heading('Video library', 'Manage lessons in Engineering Drawing and AutoCAD.')),
+          ElevatedButton.icon(onPressed: () => _videoDialog(), icon: const Icon(Icons.add), label: const Text('Add video')),
+        ]),
+        if (snapshot.hasError) const Text('Could not load videos.'),
+        if (videos.isEmpty)
+          const Card(child: Padding(padding: EdgeInsets.all(28),
+            child: Center(child: Text('The video library is empty. Add your first real lesson when ready.'))))
+        else
+          ...videos.map((v) => Card(margin: const EdgeInsets.only(bottom: 10), child: ListTile(
+            leading: const Icon(Icons.ondemand_video, color: AppTheme.primaryBlue),
+            title: Text(v.title, style: const TextStyle(fontWeight: FontWeight.w600)),
+            subtitle: Text(v.category + ' • ' + (v.isPublished ? 'Published' : 'Draft') + '\n' + v.description,
+              maxLines: 3, overflow: TextOverflow.ellipsis),
+            isThreeLine: true,
+            trailing: Wrap(children: [
+              IconButton(tooltip: v.isPublished ? 'Unpublish' : 'Publish',
+                icon: Icon(v.isPublished ? Icons.visibility_outlined : Icons.visibility_off_outlined),
+                onPressed: () async {
+                  try {
+                    await _db.updateVideo(VideoModel(
+                      id: v.id, title: v.title, description: v.description,
+                      youtubeVideoId: v.youtubeVideoId, thumbnailUrl: v.thumbnailUrl,
+                      courseId: v.courseId, category: v.category, order: v.order,
+                      isPublished: !v.isPublished, createdAt: v.createdAt, updatedAt: DateTime.now(),
+                    ));
+                  } catch (e) { _message('Could not update video: $e'); }
+                }),
+              IconButton(tooltip: 'Edit video', icon: const Icon(Icons.edit_outlined), onPressed: () => _videoDialog(video: v)),
+              IconButton(tooltip: 'Delete video', icon: const Icon(Icons.delete_outline, color: AppTheme.errorRed), onPressed: () => _deleteVideo(v)),
+            ]),
+          ))),
+      ]));
+    },
+  );
 
-    return SingleChildScrollView(
-      padding: const EdgeInsets.all(24),
-      child: Center(
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 950),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  const Text('Video Library',
-                      style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
-                  ElevatedButton.icon(
-                    onPressed: () => _showAddVideoDialog(),
-                    icon: const Icon(Icons.add),
-                    label: const Text('Add Video'),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 16),
-              if (videos.isEmpty)
-                const Card(
-                  child: Padding(
-                    padding: EdgeInsets.all(24),
-                    child: Center(
-                      child: Text('No videos published yet. Add your first video.'),
-                    ),
-                  ),
-                )
-              else
-                ...videos.map((video) => Card(
+  Future<void> _deleteVideo(VideoModel video) async {
+    final ok = await showDialog<bool>(context: context, builder: (ctx) => AlertDialog(
+      title: const Text('Delete video?'),
+      content: Text('“' + video.title + '” will be removed from the library.'),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+        ElevatedButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Delete')),
+      ],
+    ));
+    if (ok != true) return;
+    try { await _db.deleteVideo(video.id); _message('Video deleted.'); }
+    catch (e) { _message('Could not delete video: $e'); }
+  }
+
+  Future<void> _videoDialog({VideoModel? video}) async {
+    var category = video?.category == 'AutoCAD' ? 'AutoCAD' : 'Engineering Drawing';
+    var published = video?.isPublished ?? true;
+    final title = TextEditingController(text: video?.title ?? '');
+    final description = TextEditingController(text: video?.description ?? '');
+    final youtube = TextEditingController(text: video?.youtubeVideoId ?? '');
+    final thumbnail = TextEditingController(text: video?.thumbnailUrl ?? '');
+    await showDialog<void>(context: context, builder: (ctx) => StatefulBuilder(
+      builder: (ctx, setDialogState) => AlertDialog(
+        title: Text(video == null ? 'Add video lesson' : 'Edit video lesson'),
+        content: SizedBox(width: 460, child: SingleChildScrollView(child: Column(
+          mainAxisSize: MainAxisSize.min, children: [
+            DropdownButtonFormField<String>(
+              value: category, decoration: const InputDecoration(labelText: 'Video section'),
+              items: const [
+                DropdownMenuItem(value: 'Engineering Drawing', child: Text('Engineering Drawing')),
+                DropdownMenuItem(value: 'AutoCAD', child: Text('AutoCAD')),
+              ],
+              onChanged: (v) { if (v != null) setDialogState(() => category = v); },
+            ),
+            const SizedBox(height: 10),
+            TextField(controller: title, decoration: const InputDecoration(labelText: 'Video title')),
+            const SizedBox(height: 10),
+            TextField(controller: description, maxLines: 3, decoration: const InputDecoration(labelText: 'Video description')),
+            const SizedBox(height: 10),
+            TextField(controller: youtube, decoration: const InputDecoration(labelText: 'YouTube URL or 11-character ID')),
+            const SizedBox(height: 10),
+            TextField(controller: thumbnail, decoration: const InputDecoration(labelText: 'Thumbnail URL (optional)')),
+            SwitchListTile(contentPadding: EdgeInsets.zero, title: const Text('Publish lesson'),
+              value: published, onChanged: (v) => setDialogState(() => published = v)),
+          ],
+        ))),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
+          ElevatedButton(onPressed: () async {
+            final input = youtube.text.trim();
+            final id = YoutubePlayer.convertUrlToId(input) ?? input;
+            final valid = RegExp(r'^[A-Za-z0-9_-]{11}$').hasMatch(id);
+            final thumb = thumbnail.text.trim().isEmpty
+              ? 'https://img.youtube.com/vi/' + id + '/hqdefault.jpg' : thumbnail.text.trim();
+            final uri = Uri.tryParse(thumb);
+            if (title.text.trim().isEmpty || description.text.trim().isEmpty || !valid ||
+                uri == null || !uri.hasScheme || !['http', 'https'].contains(uri.scheme) || uri.host.isEmpty) {
+              _message('Enter a title, description and valid YouTube video. Thumbnail URL is optional.');
+              return;
+            }
+            final now = DateTime.now();
+            try {
+              await _db.saveVideo(VideoModel(
+                id: video?.id ?? 'vid_' + now.microsecondsSinceEpoch.toString(),
+                title: title.text.trim(), description: description.text.trim(),
+                youtubeVideoId: id, thumbnailUrl: thumb, courseId: video?.courseId ?? '',
+                category: category, order: video?.order ?? 0, isPublished: published,
+                createdAt: video?.createdAt ?? now, updatedAt: now,
+              ));
+              if (ctx.mounted) Navigator.pop(ctx);
+              _message(video == null ? 'Video added.' : 'Video updated.');
+            } catch (e) { _message('Could not save video: $e'); }
+          }, child: Text(video == null ? 'Save video' : 'Update video')),
+        ],
+      ),
+    ));
+    title.dispose(); description.dispose(); youtube.dispose(); thumbnail.dispose();
+  }
+
+  Widget _students() => StreamBuilder<List<UserModel>>(
+    stream: _db.getAllUsers(),
+    builder: (context, us) {
+      final students = (us.data ?? const <UserModel>[]).where((u) => u.role != 'admin').toList()
+        ..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
+      return StreamBuilder<List<SubscriptionModel>>(
+        stream: _db.getAllSubscriptions(),
+        builder: (context, ss) {
+          final subs = {for (final s in ss.data ?? const <SubscriptionModel>[]) s.userId: s};
+          return _page(Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            _heading('Student accounts', 'Live student profiles, account status and subscription expiry.'),
+            if (us.hasError) const Text('Could not load student profiles. Check admin Firestore permissions.'),
+            if (students.isEmpty && !us.hasError)
+              const Card(child: Padding(padding: EdgeInsets.all(28), child: Center(child: Text('No student accounts registered yet.'))))
+            else
+              ...students.map((u) {
+                final s = subs[u.uid];
+                final active = s != null && s.status == 'active' && s.expiryDate.isAfter(DateTime.now());
+                final programme = (u.program ?? '').isEmpty ? 'Programme not provided' : u.program!;
+                final year = (u.year ?? '').isEmpty ? 'Year not provided' : u.year!;
+                return Card(margin: const EdgeInsets.only(bottom: 10), child: Padding(
+                  padding: const EdgeInsets.all(14), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Row(children: [
+                      CircleAvatar(child: Text(u.name.isEmpty ? '?' : u.name.substring(0, 1).toUpperCase())),
+                      const SizedBox(width: 12),
+                      Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                        Text(u.name.isEmpty ? 'Unnamed student' : u.name, style: const TextStyle(fontWeight: FontWeight.bold)),
+                        Text(u.email, style: const TextStyle(color: AppTheme.textMuted, fontSize: 12)),
+                        if ((u.phoneNumber ?? '').isNotEmpty) Text(u.phoneNumber!, style: const TextStyle(fontSize: 12)),
+                        Text(programme + ' • ' + year, style: const TextStyle(color: AppTheme.textMuted, fontSize: 12)),
+                      ])),
+                      _chip(u.isSuspended ? 'SUSPENDED' : 'ACCOUNT ACTIVE',
+                        u.isSuspended ? AppTheme.errorRed : AppTheme.successGreen),
+                    ]),
+                    const Divider(height: 22),
+                    Wrap(spacing: 8, runSpacing: 8, children: [
+                      _chip(active ? 'SUBSCRIPTION ACTIVE' : 'NO ACTIVE SUBSCRIPTION',
+                        active ? AppTheme.successGreen : Colors.grey),
+                      if (active) _chip('EXPIRES ' + s.expiryDate.toLocal().toString().split(' ').first, AppTheme.primaryBlue),
+                      _chip('JOINED ' + (u.createdAt?.toLocal().toString().split(' ').first ?? 'Not recorded'), AppTheme.textMuted),
+                    ]),
+                    if (u.isSuspended && (u.suspensionReason ?? '').isNotEmpty)
+                      Padding(padding: const EdgeInsets.only(top: 8),
+                        child: Text('Suspension reason: ' + u.suspensionReason!, style: const TextStyle(color: AppTheme.errorRed, fontSize: 12))),
+                    Align(alignment: Alignment.centerRight, child: u.isSuspended
+                      ? OutlinedButton.icon(onPressed: () => _reactivate(u), icon: const Icon(Icons.check_circle_outline), label: const Text('Reactivate account'))
+                      : OutlinedButton.icon(
+                          style: OutlinedButton.styleFrom(foregroundColor: AppTheme.errorRed),
+                          onPressed: () => _suspend(u), icon: const Icon(Icons.block_outlined), label: const Text('Suspend account'))),
+                  ]),
+                ));
+              }),
+          ]));
+        },
+      );
+    },
+  );
+
+  Future<void> _suspend(UserModel user) async {
+    final controller = TextEditingController();
+    final reason = await showDialog<String>(context: context, builder: (ctx) => AlertDialog(
+      title: Text('Suspend ' + user.name + '?'),
+      content: TextField(controller: controller, maxLines: 3, decoration: const InputDecoration(labelText: 'Reason for suspension')),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
+        ElevatedButton(
+          style: ElevatedButton.styleFrom(backgroundColor: AppTheme.errorRed),
+          onPressed: () { if (controller.text.trim().isNotEmpty) Navigator.pop(ctx, controller.text.trim()); },
+          child: const Text('Suspend')),
+      ],
+    ));
+    controller.dispose();
+    if (reason == null || reason.isEmpty) return;
+    try { await _auth.suspendUser(user.uid, reason: reason); _message(user.name + ' suspended.'); }
+    catch (e) { _message('Could not suspend account: $e'); }
+  }
+
+  Future<void> _reactivate(UserModel user) async {
+    final ok = await showDialog<bool>(context: context, builder: (ctx) => AlertDialog(
+      title: const Text('Reactivate account?'), content: Text('Restore access for ' + user.name + '?'),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+        ElevatedButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Reactivate')),
+      ],
+    ));
+    if (ok != true) return;
+    try { await _auth.reactivateAccount(user.uid); _message(user.name + ' reactivated.'); }
+    catch (e) { _message('Could not reactivate account: $e'); }
+  }
+
+  Widget _subscriptions() => StreamBuilder<List<SubscriptionModel>>(
+    stream: _db.getAllSubscriptions(),
+    builder: (context, ss) => StreamBuilder<List<UserModel>>(
+      stream: _db.getAllUsers(),
+      builder: (context, us) {
+        final users = {for (final u in us.data ?? const <UserModel>[]) u.uid: u};
+        final subs = [...?ss.data]..sort((a, b) => b.createdAt.compareTo(a.createdAt));
+        final now = DateTime.now();
+        return _page(Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          _heading('Subscriptions', 'Verified access records. Video access ends automatically when the expiry date passes.'),
+          if (subs.isEmpty) const Card(child: Padding(padding: EdgeInsets.all(28), child: Center(child: Text('No subscription records found.'))))
+          else ...subs.map((s) {
+            final active = s.status == 'active' && s.expiryDate.isAfter(now);
+            final user = users[s.userId];
+            final name = user?.name.isNotEmpty == true ? user!.name : s.userId;
+            return Card(margin: const EdgeInsets.only(bottom: 10), child: ListTile(
+              leading: Icon(active ? Icons.verified : Icons.history, color: active ? AppTheme.successGreen : Colors.grey),
+              title: Text(name, style: const TextStyle(fontWeight: FontWeight.bold)),
+              subtitle: Text('K' + s.amount.toStringAsFixed(2) + ' • ' + s.paymentReference +
+                '\nStarted: ' + s.startDate.toLocal().toString().split(' ').first +
+                ' • Expires: ' + s.expiryDate.toLocal().toString().split(' ').first),
+              isThreeLine: true,
+              trailing: _chip(active ? 'ACTIVE' : 'EXPIRED', active ? AppTheme.successGreen : Colors.grey),
+            ));
+          }),
+        ]));
+      },
+    ),
+  );
+
+  Widget _payments() => StreamBuilder<List<UserModel>>(
+    stream: _db.getAllUsers(),
+    builder: (context, userSnapshot) {
+      final users = {
+        for (final user in userSnapshot.data ?? const <UserModel>[]) user.uid: user,
+      };
+      return StreamBuilder<List<PaymentModel>>(
+        stream: _db.getAllPayments(),
+        builder: (context, snapshot) {
+          final payments = snapshot.data ?? const <PaymentModel>[];
+          return _page(Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            _heading('Mobile-money payments', 'Airtel Money and MTN MoMo requests. Successful status is set only after provider verification.'),
+            if (snapshot.hasError) const Text('Could not load payment records.'),
+            if (payments.isEmpty)
+              const Card(child: Padding(
+                padding: EdgeInsets.all(28),
+                child: Center(child: Text('No mobile-money payment records found.')),
+              ))
+            else
+              ...payments.map((p) {
+                final status = p.status.toLowerCase();
+                final color = status == 'approved' || status == 'successful'
+                    ? AppTheme.successGreen
+                    : (status == 'rejected' || status == 'failed' ? AppTheme.errorRed : Colors.orange);
+                final provider = (p.provider ?? '').toUpperCase();
+                final providerColor = provider == 'AIRTEL'
+                    ? const Color(0xFFE60000)
+                    : (provider == 'MTN' ? const Color(0xFFFFCC00) : AppTheme.primaryBlue);
+                final student = users[p.userId];
+                final studentName = student == null || student.name.isEmpty ? p.userId : student.name;
+                final studentEmail = student?.email ?? '';
+                return Card(
+                  margin: const EdgeInsets.only(bottom: 10),
                   child: ListTile(
-                    leading: const Icon(Icons.ondemand_video,
-                        color: AppTheme.primaryBlue),
-                    title: Text(video.title),
+                    leading: Icon(Icons.account_balance_wallet_outlined, color: providerColor),
+                    title: Text(
+                      studentName + ' • ' + (provider.isEmpty ? 'Mobile money' : provider) +
+                          ' • K' + p.amount.toStringAsFixed(2),
+                      style: const TextStyle(fontWeight: FontWeight.bold),
+                    ),
                     subtitle: Text(
-                      '${video.category}\n${video.description}',
-                      maxLines: 3,
-                      overflow: TextOverflow.ellipsis,
+                      (studentEmail.isEmpty ? '' : studentEmail + '\n') +
+                      'Student ID: ' + p.userId +
+                      '\nReference: ' + p.paymentReference +
+                      (p.providerReference == null ? '' : '\nProvider reference: ' + p.providerReference!) +
+                      (p.phoneLast4 == null ? '' : '\nPhone ending: ' + p.phoneLast4!) +
+                      '\nSubmitted: ' + p.submittedAt.toLocal().toString().substring(0, 16) +
+                      '\nProvider status: ' + (p.providerStatus ?? p.status),
                     ),
-                    trailing: IconButton(
-                      tooltip: 'Delete video',
-                      icon: const Icon(Icons.delete_outline, color: AppTheme.errorRed),
-                      onPressed: () async {
-                        await _firestoreService.deleteVideo(video.id);
-                        if (mounted) setState(() {});
-                      },
-                    ),
-                  ),
-                )),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-
-  Widget _buildSettingsTab() {
-    final settings = _firestoreService.getAppSettingsSync();
-    final nameCtrl = TextEditingController(text: settings.appName);
-    final msgCtrl = TextEditingController(text: settings.welcomeMessage);
-    final priceCtrl = TextEditingController(text: settings.subscriptionPrice.toString());
-    final instrCtrl = TextEditingController(text: settings.paymentInstructions);
-    final contactCtrl = TextEditingController(text: settings.contactInformation);
-    bool aiActive = settings.aiEnabled;
-
-    return SingleChildScrollView(
-      padding: const EdgeInsets.all(24),
-      child: Center(
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 750),
-          child: Card(
-            elevation: 2,
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-            child: Padding(
-              padding: const EdgeInsets.all(24.0),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  const Text(
-                    'Application & Payment Parameters',
-                    style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
-                  ),
-                  const SizedBox(height: 20),
-                  TextField(
-                    controller: nameCtrl,
-                    decoration: const InputDecoration(labelText: 'Portal Name'),
-                  ),
-                  const SizedBox(height: 16),
-                  TextField(
-                    controller: msgCtrl,
-                    decoration: const InputDecoration(labelText: 'Welcome Banner Header'),
-                  ),
-                  const SizedBox(height: 16),
-                  TextField(
-                    controller: priceCtrl,
-                    decoration: const InputDecoration(labelText: 'Monthly Subscription Price (ZMW)'),
-                    keyboardType: TextInputType.number,
-                  ),
-                  const SizedBox(height: 16),
-                  TextField(
-                    controller: contactCtrl,
-                    decoration: const InputDecoration(labelText: 'Verified Support Contact Details'),
-                  ),
-                  const SizedBox(height: 16),
-                  TextField(
-                    controller: instrCtrl,
-                    maxLines: 3,
-                    decoration: const InputDecoration(labelText: 'Payment Instructions'),
-                  ),
-                  const SizedBox(height: 16),
-                  SwitchListTile(
-                    title: const Text('Enable AI Drawing Assistant for Students'),
-                    value: aiActive,
-                    onChanged: (v) => setState(() => aiActive = v),
-                  ),
-                  const SizedBox(height: 24),
-                  ElevatedButton(
-                    style: ElevatedButton.styleFrom(backgroundColor: AppTheme.primaryBlue),
-                    onPressed: () async {
-                      final updated = AppSettingsModel(
-                        appName: nameCtrl.text.trim(),
-                        logo: settings.logo,
-                        welcomeMessage: msgCtrl.text.trim(),
-                        subscriptionPrice: double.tryParse(priceCtrl.text.trim()) ?? 50.0,
-                        subscriptionDuration: settings.subscriptionDuration,
-                        paymentInstructions: instrCtrl.text.trim(),
-                        aiEnabled: aiActive,
-                        contactInformation: contactCtrl.text.trim(),
-                        maintenanceMode: settings.maintenanceMode,
-                      );
-                      await _firestoreService.updateAppSettings(updated);
-                      if (!mounted) return;
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        const SnackBar(
-                          content: Text('Portal settings updated successfully!'),
-                          backgroundColor: AppTheme.successGreen,
-                        ),
-                      );
-                    },
-                    child: const Text('Save Configuration'),
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-
-  // ══════════════════════ BOOKS TAB ══════════════════════
-  Widget _buildUsersTab() {
-    final allUsers = _authService.getAllUsers().where((u) => u.role != 'admin').toList();
-    final activeUsers = allUsers.where((u) => !u.isSuspended).toList();
-    final suspendedCount = allUsers.where((u) => u.isSuspended).length;
-
-    return SingleChildScrollView(
-      padding: const EdgeInsets.all(20),
-      child: Center(
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 950),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              // Header
-              Row(
-                children: [
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        const Text(
-                          'Student Account Management',
-                          style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold, color: AppTheme.darkNavy),
-                        ),
-                        const SizedBox(height: 4),
-                        Text(
-                          '${activeUsers.length} active • $suspendedCount suspended',
-                          style: const TextStyle(color: AppTheme.textMuted, fontSize: 13),
-                        ),
-                      ],
-                    ),
-                  ),
-                  if (suspendedCount > 0)
-                    OutlinedButton.icon(
-                      style: OutlinedButton.styleFrom(
-                        foregroundColor: AppTheme.errorRed,
-                        side: const BorderSide(color: AppTheme.errorRed),
-                      ),
-                      icon: const Icon(Icons.block, size: 16),
-                      label: Text('View Suspended ($suspendedCount)'),
-                      onPressed: () => _tabController.animateTo(6),
-                    ),
-                ],
-              ),
-              const SizedBox(height: 20),
-              if (activeUsers.isEmpty)
-                Card(
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-                  child: const Padding(
-                    padding: EdgeInsets.all(40.0),
-                    child: Center(
-                      child: Column(
-                        children: [
-                          Icon(Icons.people_outline, size: 48, color: AppTheme.textMuted),
-                          SizedBox(height: 12),
-                          Text('No active students registered yet.', style: TextStyle(color: AppTheme.textMuted)),
-                        ],
-                      ),
-                    ),
-                  ),
-                )
-              else
-                ListView.separated(
-                  shrinkWrap: true,
-                  physics: const NeverScrollableScrollPhysics(),
-                  itemCount: activeUsers.length,
-                  separatorBuilder: (c, i) => const SizedBox(height: 10),
-                  itemBuilder: (context, index) {
-                    final u = activeUsers[index];
-                    final sub = _firestoreService.getSubscriptionSync(u.uid);
-                    final hasActiveSub = sub != null && sub.status == 'active';
-
-                    return Card(
-                      elevation: 2,
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-                      child: Padding(
-                        padding: const EdgeInsets.all(16),
-                        child: Row(
-                          crossAxisAlignment: CrossAxisAlignment.center,
-                          children: [
-                            // Avatar
-                            CircleAvatar(
-                              radius: 24,
-                              backgroundColor: AppTheme.primaryBlue.withValues(alpha: 0.12),
-                              child: Text(
-                                u.name.isNotEmpty ? u.name[0].toUpperCase() : 'S',
-                                style: const TextStyle(
-                                  fontWeight: FontWeight.bold,
-                                  fontSize: 18,
-                                  color: AppTheme.primaryBlue,
-                                ),
-                              ),
-                            ),
-                            const SizedBox(width: 14),
-                            // Info
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text(
-                                    u.name,
-                                    style: const TextStyle(
-                                      fontWeight: FontWeight.bold,
-                                      fontSize: 15,
-                                      color: AppTheme.darkNavy,
-                                    ),
-                                    overflow: TextOverflow.ellipsis,
-                                  ),
-                                  const SizedBox(height: 2),
-                                  Text(
-                                    u.email,
-                                    style: const TextStyle(fontSize: 12, color: AppTheme.textMuted),
-                                    overflow: TextOverflow.ellipsis,
-                                  ),
-                                  if (u.phoneNumber != null && u.phoneNumber!.isNotEmpty)
-                                    Text('📱 ${u.phoneNumber}', style: const TextStyle(fontSize: 11, color: AppTheme.primaryBlue)),
-                                  const SizedBox(height: 4),
-                                  Wrap(
-                                    spacing: 6,
-                                    runSpacing: 4,
-                                    children: [
-                                      if (u.year != null)
-                                        _buildChip(u.year!, const Color(0xFF2563EB)),
-                                      if (u.program != null)
-                                        _buildChip(u.program!, const Color(0xFF7C3AED)),
-                                      _buildChip(
-                                        hasActiveSub ? 'Subscribed ✓' : 'No Subscription',
-                                        hasActiveSub ? AppTheme.successGreen : Colors.grey,
-                                      ),
-                                    ],
-                                  ),
-                                ],
-                              ),
-                            ),
-                            const SizedBox(width: 8),
-                            // Action
-                            OutlinedButton.icon(
-                              style: OutlinedButton.styleFrom(
-                                foregroundColor: AppTheme.errorRed,
-                                side: BorderSide(color: AppTheme.errorRed.withValues(alpha: 0.6)),
-                                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                                textStyle: const TextStyle(fontSize: 11),
-                              ),
-                              icon: const Icon(Icons.block, size: 14),
-                              label: const Text('Suspend'),
-                              onPressed: () => _showSuspendUserDialog(u.uid, u.name),
-                            ),
-                          ],
-                        ),
-                      ),
-                    );
-                  },
-                ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-
-  // ══════════════════════ SUSPENDED USERS TAB ══════════════════════
-  Widget _buildSuspendedUsersTab() {
-    final suspendedUsers = _authService.getAllUsers()
-        .where((u) => u.role != 'admin' && u.isSuspended)
-        .toList();
-
-    return SingleChildScrollView(
-      padding: const EdgeInsets.all(20),
-      child: Center(
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 950),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              // Header banner
-              Container(
-                padding: const EdgeInsets.all(20),
-                decoration: BoxDecoration(
-                  gradient: LinearGradient(
-                    colors: [AppTheme.errorRed, const Color(0xFF7F1D1D)],
-                    begin: Alignment.topLeft,
-                    end: Alignment.bottomRight,
-                  ),
-                  borderRadius: BorderRadius.circular(16),
-                ),
-                child: Row(
-                  children: [
-                    Container(
-                      padding: const EdgeInsets.all(12),
-                      decoration: BoxDecoration(
-                        color: Colors.white.withValues(alpha: 0.15),
-                        shape: BoxShape.circle,
-                      ),
-                      child: const Icon(Icons.gavel, color: Colors.white, size: 28),
-                    ),
-                    const SizedBox(width: 16),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          const Text(
-                            'Terms & Conditions Enforcement',
-                            style: TextStyle(
-                              color: Colors.white,
-                              fontSize: 17,
-                              fontWeight: FontWeight.bold,
-                            ),
-                          ),
-                          const SizedBox(height: 4),
-                          Text(
-                            '${suspendedUsers.length} account(s) suspended. Review violations and activate eligible accounts.',
-                            style: TextStyle(color: Colors.white.withValues(alpha: 0.85), fontSize: 12),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(height: 20),
-              if (suspendedUsers.isEmpty)
-                Card(
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-                  child: const Padding(
-                    padding: EdgeInsets.all(48.0),
-                    child: Center(
-                      child: Column(
-                        children: [
-                          Icon(Icons.verified_user_outlined, size: 64, color: AppTheme.successGreen),
-                          SizedBox(height: 16),
-                          Text(
-                            'No suspended accounts',
-                            style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: AppTheme.darkNavy),
-                          ),
-                          SizedBox(height: 8),
-                          Text(
-                            'All students are in good standing with the Terms & Conditions.',
-                            style: TextStyle(color: AppTheme.textMuted),
-                            textAlign: TextAlign.center,
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                )
-              else
-                ListView.separated(
-                  shrinkWrap: true,
-                  physics: const NeverScrollableScrollPhysics(),
-                  itemCount: suspendedUsers.length,
-                  separatorBuilder: (c, i) => const SizedBox(height: 12),
-                  itemBuilder: (context, index) {
-                    final u = suspendedUsers[index];
-                    return Card(
-                      elevation: 3,
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(14),
-                        side: BorderSide(color: AppTheme.errorRed.withValues(alpha: 0.35), width: 1.5),
-                      ),
-                      child: Padding(
-                        padding: const EdgeInsets.all(18),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            // Top row: avatar + info + status chip
-                            Row(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                CircleAvatar(
-                                  radius: 26,
-                                  backgroundColor: AppTheme.errorRed.withValues(alpha: 0.12),
-                                  child: Text(
-                                    u.name.isNotEmpty ? u.name[0].toUpperCase() : 'S',
-                                    style: const TextStyle(
-                                      fontWeight: FontWeight.bold,
-                                      fontSize: 20,
-                                      color: AppTheme.errorRed,
-                                    ),
-                                  ),
-                                ),
-                                const SizedBox(width: 14),
-                                Expanded(
-                                  child: Column(
-                                    crossAxisAlignment: CrossAxisAlignment.start,
-                                    children: [
-                                      Row(
-                                        children: [
-                                          Flexible(
-                                            child: Text(
-                                              u.name,
-                                              style: const TextStyle(
-                                                fontWeight: FontWeight.bold,
-                                                fontSize: 15,
-                                                color: AppTheme.darkNavy,
-                                              ),
-                                              overflow: TextOverflow.ellipsis,
-                                            ),
-                                          ),
-                                          const SizedBox(width: 8),
-                                          Container(
-                                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                                            decoration: BoxDecoration(
-                                              color: AppTheme.errorRed,
-                                              borderRadius: BorderRadius.circular(6),
-                                            ),
-                                            child: const Text(
-                                              'SUSPENDED',
-                                              style: TextStyle(
-                                                color: Colors.white,
-                                                fontSize: 9,
-                                                fontWeight: FontWeight.bold,
-                                                letterSpacing: 0.5,
-                                              ),
-                                            ),
-                                          ),
-                                        ],
-                                      ),
-                                      const SizedBox(height: 3),
-                                      Text(
-                                        u.email,
-                                        style: const TextStyle(fontSize: 12, color: AppTheme.textMuted),
-                                        overflow: TextOverflow.ellipsis,
-                                      ),
-                                      if (u.phoneNumber != null && u.phoneNumber!.isNotEmpty)
-                                        Text('📱 ${u.phoneNumber}',
-                                            style: const TextStyle(fontSize: 11, color: AppTheme.primaryBlue)),
-                                      const SizedBox(height: 4),
-                                      Wrap(
-                                        spacing: 6,
-                                        runSpacing: 4,
-                                        children: [
-                                          if (u.year != null) _buildChip(u.year!, const Color(0xFF2563EB)),
-                                          if (u.program != null) _buildChip(u.program!, const Color(0xFF7C3AED)),
-                                        ],
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                              ],
-                            ),
-                            // Suspension reason box
-                            if (u.suspensionReason != null && u.suspensionReason!.isNotEmpty) ...[
-                              const SizedBox(height: 14),
-                              Container(
-                                padding: const EdgeInsets.all(12),
-                                decoration: BoxDecoration(
-                                  color: AppTheme.errorRed.withValues(alpha: 0.06),
-                                  borderRadius: BorderRadius.circular(10),
-                                  border: Border.all(color: AppTheme.errorRed.withValues(alpha: 0.25)),
-                                ),
-                                child: Row(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    const Icon(Icons.warning_amber_rounded,
-                                        size: 18, color: AppTheme.errorRed),
-                                    const SizedBox(width: 10),
-                                    Expanded(
-                                      child: Column(
-                                        crossAxisAlignment: CrossAxisAlignment.start,
-                                        children: [
-                                          const Text(
-                                            'Violation Reason:',
-                                            style: TextStyle(
-                                              fontSize: 11,
-                                              fontWeight: FontWeight.bold,
-                                              color: AppTheme.errorRed,
-                                            ),
-                                          ),
-                                          const SizedBox(height: 4),
-                                          Text(
-                                            u.suspensionReason!,
-                                            style: const TextStyle(
-                                              fontSize: 12,
-                                              color: Color(0xFF7F1D1D),
-                                              height: 1.4,
-                                            ),
-                                          ),
-                                        ],
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                            ],
-                            if (u.suspendedAt != null) ...[
-                              const SizedBox(height: 8),
-                              Text(
-                                'Suspended on: ${u.suspendedAt!.toLocal().toString().substring(0, 16)}',
-                                style: const TextStyle(fontSize: 11, color: AppTheme.textMuted),
-                              ),
-                            ],
-                            const SizedBox(height: 14),
-                            // Action buttons
-                            Row(
-                              mainAxisAlignment: MainAxisAlignment.end,
-                              children: [
-                                ElevatedButton.icon(
-                                  style: ElevatedButton.styleFrom(
-                                    backgroundColor: AppTheme.successGreen,
-                                    foregroundColor: Colors.white,
-                                    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-                                  ),
-                                  icon: const Icon(Icons.check_circle_outline, size: 16),
-                                  label: const Text('Activate Account'),
-                                  onPressed: () async {
-                                    final confirm = await showDialog<bool>(
-                                      context: context,
-                                      builder: (ctx) => AlertDialog(
-                                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-                                        title: const Text('Activate Account?'),
-                                        content: Text(
-                                          'Are you sure you want to reactivate ${u.name}\'s account? Their suspension record will be cleared.',
-                                        ),
-                                        actions: [
-                                          TextButton(
-                                            onPressed: () => Navigator.pop(ctx, false),
-                                            child: const Text('Cancel'),
-                                          ),
-                                          ElevatedButton(
-                                            style: ElevatedButton.styleFrom(backgroundColor: AppTheme.successGreen),
-                                            onPressed: () => Navigator.pop(ctx, true),
-                                            child: const Text('Activate', style: TextStyle(color: Colors.white)),
-                                          ),
-                                        ],
-                                      ),
-                                    );
-                                    if (confirm == true) {
-                                      await _authService.reactivateAccount(u.uid);
-                                      setState(() {});
-                                      if (!mounted) return;
-                                      ScaffoldMessenger.of(context).showSnackBar(
-                                        SnackBar(
-                                          content: Text('${u.name}\'s account has been reactivated.'),
-                                          backgroundColor: AppTheme.successGreen,
-                                        ),
-                                      );
-                                    }
-                                  },
-                                ),
-                              ],
-                            ),
-                          ],
-                        ),
-                      ),
-                    );
-                  },
-                ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-
-  /// Small info chip helper
-  Widget _buildChip(String label, Color color) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-      decoration: BoxDecoration(
-        color: color.withValues(alpha: 0.10),
-        borderRadius: BorderRadius.circular(8),
-      ),
-      child: Text(
-        label,
-        style: TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: color),
-      ),
-    );
-  }
-
-  // ══════════════════════ DIALOGS ══════════════════════
-  void _showAddVideoDialog() {
-    String selectedCategory = 'Engineering Drawing';
-    final titleCtrl = TextEditingController();
-    final descCtrl = TextEditingController();
-    final ytCtrl = TextEditingController();
-    final thumbnailCtrl = TextEditingController();
-
-    showDialog(
-      context: context,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setDialogState) => AlertDialog(
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-          title: const Text('Add Video'),
-          content: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                DropdownButtonFormField<String>(
-                  value: selectedCategory,
-                  decoration: const InputDecoration(labelText: 'Video Section'),
-                  items: const [
-                    DropdownMenuItem(
-                      value: 'Engineering Drawing',
-                      child: Text('Engineering Drawing'),
-                    ),
-                    DropdownMenuItem(
-                      value: 'AutoCAD',
-                      child: Text('AutoCAD'),
-                    ),
-                  ],
-                  onChanged: (value) {
-                    if (value != null) {
-                      setDialogState(() => selectedCategory = value);
-                    }
-                  },
-                ),
-                const SizedBox(height: 12),
-                TextField(controller: titleCtrl,
-                    decoration: const InputDecoration(labelText: 'Video Title')),
-                const SizedBox(height: 12),
-                TextField(controller: descCtrl, maxLines: 3,
-                    decoration: const InputDecoration(labelText: 'Video Description')),
-                const SizedBox(height: 12),
-                TextField(controller: ytCtrl,
-                    decoration: const InputDecoration(
-                      labelText: 'YouTube Video URL or ID',
-                      hintText: 'https://www.youtube.com/watch?v=...',
-                    )),
-                const SizedBox(height: 12),
-                TextField(
-                  controller: thumbnailCtrl,
-                  keyboardType: TextInputType.url,
-                  decoration: const InputDecoration(
-                    labelText: 'Thumbnail Image URL',
-                    hintText: 'https://example.com/thumbnail.jpg',
-                  ),
-                ),
-              ],
-            ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(ctx),
-              child: const Text('Cancel'),
-            ),
-            ElevatedButton(
-              onPressed: () async {
-                final coverUri = Uri.tryParse(thumbnailCtrl.text.trim());
-                final videoInput = ytCtrl.text.trim();
-                final parsedVideoId =
-                    YoutubePlayer.convertUrlToId(videoInput) ?? videoInput;
-                if (titleCtrl.text.trim().isEmpty ||
-                    descCtrl.text.trim().isEmpty ||
-                    parsedVideoId.isEmpty ||
-                    coverUri == null ||
-                    !coverUri.hasScheme ||
-                    !['http', 'https'].contains(coverUri.scheme) ||
-                    coverUri.host.isEmpty) {
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(
-                      content: Text('Enter a title, description, valid YouTube video and thumbnail URL.'),
-                    ),
-                  );
-                  return;
-                }
-                final video = VideoModel(
-                  id: 'vid_${DateTime.now().millisecondsSinceEpoch}',
-                  title: titleCtrl.text.trim(),
-                  description: descCtrl.text.trim(),
-                  youtubeVideoId: parsedVideoId,
-                  thumbnailUrl: thumbnailCtrl.text.trim(),
-                  category: selectedCategory,
-                  order: 0,
-                  isPublished: true,
-                  createdAt: DateTime.now(),
-                  updatedAt: DateTime.now(),
-                );
-                try {
-                  await _firestoreService.saveVideo(video);
-                  if (mounted) setState(() {});
-                  if (ctx.mounted) Navigator.pop(ctx);
-                } catch (error) {
-                  if (!mounted) return;
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    SnackBar(content: Text('Could not save video: $error')),
-                  );
-                }
-              },
-              child: const Text('Publish Video'),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  void _showSuspendUserDialog(String uid, String userName) {
-    const tcReasons = [
-      'Unauthorized sharing of account credentials with another user.',
-      'Attempting to screen-record or extract protected course materials.',
-      'Unauthorized redistribution or uploading of platform content.',
-      'Abusive or inappropriate behavior reported by other users.',
-      'Payment fraud or chargebacks detected.',
-      'Violation of academic integrity policies.',
-    ];
-    String selectedReason = tcReasons.first;
-    final customCtrl = TextEditingController();
-    bool useCustom = false;
-
-    showDialog(
-      context: context,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setDialogState) => AlertDialog(
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
-          title: Row(
-            children: [
-              Container(
-                padding: const EdgeInsets.all(8),
-                decoration: BoxDecoration(
-                  color: AppTheme.errorRed.withValues(alpha: 0.12),
-                  shape: BoxShape.circle,
-                ),
-                child: const Icon(Icons.gavel, color: AppTheme.errorRed, size: 20),
-              ),
-              const SizedBox(width: 12),
-              Flexible(
-                child: Text(
-                  'Suspend $userName',
-                  style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
-                  overflow: TextOverflow.ellipsis,
-                ),
-              ),
-            ],
-          ),
-          content: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Container(
-                  padding: const EdgeInsets.all(12),
-                  decoration: BoxDecoration(
-                    color: Colors.amber.withValues(alpha: 0.1),
-                    borderRadius: BorderRadius.circular(10),
-                    border: Border.all(color: Colors.amber.withValues(alpha: 0.4)),
-                  ),
-                  child: const Row(
-                    children: [
-                      Icon(Icons.info_outline, color: Colors.amber, size: 16),
-                      SizedBox(width: 8),
-                      Expanded(
-                        child: Text(
-                          'Signing in on multiple devices owned or used by the same student is allowed and is never a reason for suspension. This action is reserved for other serious policy violations.',
-                          style: TextStyle(fontSize: 12, color: Colors.black87),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                const SizedBox(height: 16),
-                const Text(
-                  'Select Violation:',
-                  style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
-                ),
-                const SizedBox(height: 10),
-                SwitchListTile(
-                  contentPadding: EdgeInsets.zero,
-                  title: const Text('Write custom reason', style: TextStyle(fontSize: 13)),
-                  value: useCustom,
-                  onChanged: (v) => setDialogState(() => useCustom = v),
-                ),
-                if (useCustom)
-                  TextField(
-                    controller: customCtrl,
-                    maxLines: 3,
-                    decoration: const InputDecoration(
-                      hintText: 'Describe the specific Terms & Conditions violation...',
-                      border: OutlineInputBorder(),
-                    ),
-                  )
-                else
-                  ...tcReasons.map((reason) => RadioListTile<String>(
-                        contentPadding: EdgeInsets.zero,
-                        dense: true,
-                        value: reason,
-                        groupValue: selectedReason,
-                        activeColor: AppTheme.errorRed,
-                        title: Text(reason, style: const TextStyle(fontSize: 12)),
-                        onChanged: (v) {
-                          if (v != null) setDialogState(() => selectedReason = v);
-                        },
-                      )),
-              ],
-            ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(ctx),
-              child: const Text('Cancel'),
-            ),
-            ElevatedButton.icon(
-              style: ElevatedButton.styleFrom(
-                backgroundColor: AppTheme.errorRed,
-                foregroundColor: Colors.white,
-              ),
-              icon: const Icon(Icons.block, size: 16),
-              label: const Text('Suspend Account'),
-              onPressed: () async {
-                final reason = useCustom
-                    ? customCtrl.text.trim()
-                    : selectedReason;
-                if (reason.isEmpty) return;
-                await _authService.suspendUser(uid, reason: reason);
-                setState(() {});
-                Navigator.pop(ctx);
-                if (!mounted) return;
-                ScaffoldMessenger.of(context).showSnackBar(
-                  SnackBar(
-                    content: Text('$userName\'s account has been suspended.'),
-                    backgroundColor: AppTheme.errorRed,
+                    isThreeLine: true,
+                    trailing: _chip(status.toUpperCase(), color),
                   ),
                 );
-                // Navigate to Suspended tab to review
-                _tabController.animateTo(6);
-              },
-            ),
-          ],
-        ),
-      ),
-    );
+              }),
+          ]));
+        },
+      );
+    },
+  );
+
+  void _message(String text) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text)));
   }
+}
+
+class _AdminSettingsTab extends StatefulWidget {
+  final FirestoreService firestore;
+  const _AdminSettingsTab({required this.firestore});
+  @override
+  State<_AdminSettingsTab> createState() => _AdminSettingsTabState();
+}
+
+class _AdminSettingsTabState extends State<_AdminSettingsTab> {
+  final _name = TextEditingController();
+  final _welcome = TextEditingController();
+  final _contact = TextEditingController();
+  final _instructions = TextEditingController();
+  bool _aiEnabled = true;
+  bool _loaded = false;
+  bool _saving = false;
+
+  @override
+  void dispose() {
+    _name.dispose(); _welcome.dispose(); _contact.dispose(); _instructions.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => StreamBuilder<AppSettingsModel>(
+    stream: widget.firestore.watchAppSettings(),
+    builder: (context, snapshot) {
+      final settings = snapshot.data ?? widget.firestore.getAppSettingsSync();
+      if (!_loaded && snapshot.hasData) {
+        _name.text = settings.appName;
+        _welcome.text = settings.welcomeMessage;
+        _contact.text = settings.contactInformation;
+        _instructions.text = settings.paymentInstructions;
+        _aiEnabled = settings.aiEnabled;
+        _loaded = true;
+      }
+      return SingleChildScrollView(padding: const EdgeInsets.all(20), child: Center(
+        child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 760), child: Card(
+          child: Padding(padding: const EdgeInsets.all(20), child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+              const Text('Platform settings', style: TextStyle(color: AppTheme.darkNavy, fontSize: 20, fontWeight: FontWeight.bold)),
+              const SizedBox(height: 6),
+              const Text('Update real information shown to students. Subscription pricing remains K50 for 30 days to match checkout.',
+                style: TextStyle(color: AppTheme.textMuted, height: 1.4)),
+              const SizedBox(height: 18),
+              TextField(controller: _name, decoration: const InputDecoration(labelText: 'Platform name')),
+              const SizedBox(height: 12),
+              TextField(controller: _welcome, decoration: const InputDecoration(labelText: 'Welcome message')),
+              const SizedBox(height: 12),
+              TextField(controller: _contact, decoration: const InputDecoration(labelText: 'Support contact information')),
+              const SizedBox(height: 12),
+              TextField(controller: _instructions, maxLines: 3, decoration: const InputDecoration(labelText: 'Payment information for students')),
+              const SizedBox(height: 12),
+              const ListTile(contentPadding: EdgeInsets.zero, leading: Icon(Icons.workspace_premium_outlined, color: AppTheme.primaryBlue),
+                title: Text('Student subscription'), subtitle: Text('K50 • 30 days • Airtel Money or MTN MoMo')),
+              SwitchListTile(contentPadding: EdgeInsets.zero, title: const Text('Enable AI Drawing Assistant'),
+                value: _aiEnabled, onChanged: (v) => setState(() => _aiEnabled = v)),
+              const SizedBox(height: 12),
+              ElevatedButton(
+                onPressed: _saving ? null : () async {
+                  setState(() => _saving = true);
+                  try {
+                    await widget.firestore.updateAppSettings(AppSettingsModel(
+                      appName: _name.text.trim().isEmpty ? 'Engineering Drawing City' : _name.text.trim(),
+                      logo: settings.logo, welcomeMessage: _welcome.text.trim(),
+                      subscriptionPrice: 50.0, subscriptionDuration: '30 days',
+                      paymentInstructions: _instructions.text.trim(), aiEnabled: _aiEnabled,
+                      contactInformation: _contact.text.trim(), maintenanceMode: settings.maintenanceMode,
+                    ));
+                    if (!mounted) return;
+                    ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Platform settings saved.')));
+                  } catch (e) {
+                    if (!mounted) return;
+                    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Could not save settings: $e')));
+                  } finally {
+                    if (mounted) setState(() => _saving = false);
+                  }
+                },
+                child: _saving ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
+                  : const Text('Save settings'),
+              ),
+            ],
+          )),
+        )),
+      ));
+    },
+  );
 }
