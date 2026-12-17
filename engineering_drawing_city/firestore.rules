@@ -60,13 +60,11 @@ service cloud.firestore {
     }
 
     match /books/{bookId} {
-      allow read: if canReadPremiumContent();
-      allow write: if isAdmin();
+      allow read, write: if false;
     }
 
     match /past_papers/{paperId} {
-      allow read: if canReadPremiumContent();
-      allow write: if isAdmin();
+      allow read, write: if false;
     }
 
     match /app_settings/{settingsId} {
