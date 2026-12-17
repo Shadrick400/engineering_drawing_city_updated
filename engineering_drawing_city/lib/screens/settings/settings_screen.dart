@@ -22,7 +22,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
     required String title,
     required String label,
     required String initialValue,
-    required String Function(UserModel, String) update,
   }) async {
     final user = _user;
     if (user == null) return;
@@ -97,7 +96,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
                         title: 'Update name',
                         label: 'Full name',
                         initialValue: user.name,
-                        update: (_, value) => value,
                       ),
                     ),
                     const Divider(height: 1),
