@@ -332,6 +332,18 @@ class _LoginScreenState extends State<LoginScreen> {
                           ),
                         ],
                       ),
+
+                      const SizedBox(height: 8),
+                      TextButton(
+                        onPressed: () => Navigator.pushNamed(context, '/admin-login'),
+                        child: const Text(
+                          'Administrator sign in',
+                          style: TextStyle(
+                            fontSize: 12,
+                            color: AppTheme.textMuted,
+                          ),
+                        ),
+                      ),
                     ],
                   ),
                 ),
