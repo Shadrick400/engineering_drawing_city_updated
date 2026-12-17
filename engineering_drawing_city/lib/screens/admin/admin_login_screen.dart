@@ -637,13 +637,13 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen>
                       style: const TextStyle(fontWeight: FontWeight.bold),
                     ),
                     subtitle: Text(
-                      (studentEmail.isEmpty ? '' : studentEmail + '\\n') +
+                      (studentEmail.isEmpty ? '' : studentEmail + '\n') +
                       'Student ID: ' + p.userId +
-                      '\\nReference: ' + p.paymentReference +
-                      (p.providerReference == null ? '' : '\\nProvider reference: ' + p.providerReference!) +
-                      (p.phoneLast4 == null ? '' : '\\nPhone ending: ' + p.phoneLast4!) +
-                      '\\nSubmitted: ' + p.submittedAt.toLocal().toString().substring(0, 16) +
-                      '\\nProvider status: ' + (p.providerStatus ?? p.status),
+                      '\nReference: ' + p.paymentReference +
+                      (p.providerReference == null ? '' : '\nProvider reference: ' + p.providerReference!) +
+                      (p.phoneLast4 == null ? '' : '\nPhone ending: ' + p.phoneLast4!) +
+                      '\nSubmitted: ' + p.submittedAt.toLocal().toString().substring(0, 16) +
+                      '\nProvider status: ' + (p.providerStatus ?? p.status),
                     ),
                     isThreeLine: true,
                     trailing: _chip(status.toUpperCase(), color),
