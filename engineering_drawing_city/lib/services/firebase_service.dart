@@ -694,19 +694,6 @@ class FirestoreService {
       });
   }
 
-  Stream<List<VideoModel>> getVideosByCourse(String courseId) {
-    final list = getVideosSync()
-        .where((v) => v.courseId == courseId)
-        .toList();
-    return Stream.value(list);
-  }
-
-  List<VideoModel> getVideosByCourseSync(String courseId) {
-    return getVideosSync()
-        .where((v) => v.courseId == courseId)
-        .toList();
-  }
-
   Future<VideoModel?> getVideo(String videoId) async {
     final videos = getVideosSync();
     for (final video in videos) {
