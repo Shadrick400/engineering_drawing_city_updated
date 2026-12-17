@@ -874,6 +874,12 @@ class FirestoreService {
       proofUrl: payment.proofUrl,
       status: 'pending',
       submittedAt: payment.submittedAt,
+      provider: payment.provider,
+      providerReference: payment.providerReference,
+      phoneLast4: payment.phoneLast4,
+      requestId: payment.requestId,
+      providerStatus: payment.providerStatus,
+      paymentMethod: payment.paymentMethod,
     );
     await _db.collection('payments').doc(pending.id).set(pending.toMap());
     _payments[pending.id] = pending;
@@ -937,6 +943,12 @@ class FirestoreService {
       submittedAt: payment.submittedAt,
       reviewedAt: DateTime.now(),
       reviewedBy: approvedBy,
+      provider: payment.provider,
+      providerReference: payment.providerReference,
+      phoneLast4: payment.phoneLast4,
+      requestId: payment.requestId,
+      providerStatus: payment.providerStatus,
+      paymentMethod: payment.paymentMethod,
     );
 
     await _db.collection('payments').doc(paymentId).set(updated.toMap());
@@ -971,6 +983,12 @@ class FirestoreService {
       submittedAt: payment.submittedAt,
       reviewedAt: DateTime.now(),
       reviewedBy: rejectedBy,
+      provider: payment.provider,
+      providerReference: payment.providerReference,
+      phoneLast4: payment.phoneLast4,
+      requestId: payment.requestId,
+      providerStatus: payment.providerStatus,
+      paymentMethod: payment.paymentMethod,
     );
 
     await _db.collection('payments').doc(paymentId).set(updated.toMap());
