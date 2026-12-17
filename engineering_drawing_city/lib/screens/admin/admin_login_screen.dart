@@ -599,12 +599,12 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen>
                     leading: const Icon(Icons.verified, color: AppTheme.successGreen),
                     title: Text(name, style: const TextStyle(fontWeight: FontWeight.bold)),
                     subtitle: Text(
-                      (user?.email.isNotEmpty == true ? user!.email + '\\n' : '') +
+                      (user?.email.isNotEmpty == true ? user!.email + '\n' : '') +
                       (payment.provider ?? 'Mobile money') + ' • K' + payment.amount.toStringAsFixed(2) +
-                      '\\nReference: ' + (payment.providerReference ?? payment.paymentReference) +
-                      '\\nPaid: ' + payment.submittedAt.toLocal().toString().substring(0, 16) +
-                      (subscription == null ? '\\nSubscription record not found' :
-                        '\\nAccess: ' + (active ? 'Active until ' : 'Expired on ') + subscription.expiryDate.toLocal().toString().split(' ').first),
+                      '\nReference: ' + (payment.providerReference ?? payment.paymentReference) +
+                      '\nPaid: ' + payment.submittedAt.toLocal().toString().substring(0, 16) +
+                      (subscription == null ? '\nSubscription record not found' :
+                        '\nAccess: ' + (active ? 'Active until ' : 'Expired on ') + subscription.expiryDate.toLocal().toString().split(' ').first),
                     ),
                     isThreeLine: true,
                     trailing: _chip('VERIFIED', AppTheme.successGreen),
@@ -649,10 +649,10 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen>
                 leading: const Icon(Icons.person_outline, color: AppTheme.primaryBlue),
                 title: Text(user.name.isEmpty ? 'Unnamed student' : user.name, style: const TextStyle(fontWeight: FontWeight.bold)),
                 subtitle: Text(user.email +
-                  (user.phoneNumber?.isNotEmpty == true ? '\\n' + user.phoneNumber! : '') +
-                  (freeActive ? '\\nComplimentary access active until ' + expiry! :
-                    (anyActive ? '\\nExisting access active until ' + expiry! :
-                      (expiry == null ? '\\nNo subscription record' : '\\nLast access expired: ' + expiry)))),
+                  (user.phoneNumber?.isNotEmpty == true ? '\n' + user.phoneNumber! : '') +
+                  (freeActive ? '\nComplimentary access active until ' + expiry! :
+                    (anyActive ? '\nExisting access active until ' + expiry! :
+                      (expiry == null ? '\nNo subscription record' : '\nLast access expired: ' + expiry)))),
                 isThreeLine: true,
                 trailing: user.isSuspended ? _chip('SUSPENDED', AppTheme.errorRed) :
                   (anyActive ? _chip(freeActive ? 'FREE ACTIVE' : 'ACCESS ACTIVE', AppTheme.successGreen) :
