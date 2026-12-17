@@ -670,10 +670,10 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen>
                       title: Text(user.name.isEmpty ? 'Unnamed student' : user.name,
                         style: const TextStyle(fontWeight: FontWeight.bold)),
                       subtitle: Text(user.email +
-                        (user.phoneNumber?.isNotEmpty == true ? '\\n' + user.phoneNumber! : '') +
-                        (freeActive ? '\\nComplimentary access active until ' + expiry! :
-                          (anyActive ? '\\nExisting access active until ' + expiry! :
-                            (expiry == null ? '\\nNo subscription record' : '\\nLast access expired: ' + expiry)))),
+                        (user.phoneNumber?.isNotEmpty == true ? '\n' + user.phoneNumber! : '') +
+                        (freeActive ? '\nComplimentary access active until ' + expiry! :
+                          (anyActive ? '\nExisting access active until ' + expiry! :
+                            (expiry == null ? '\nNo subscription record' : '\nLast access expired: ' + expiry)))),
                       isThreeLine: true,
                       trailing: user.isSuspended
                         ? _chip('SUSPENDED', AppTheme.errorRed)
