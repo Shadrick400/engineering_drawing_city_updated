@@ -339,7 +339,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen>
                   Wrap(spacing: 8, children: [
                     OutlinedButton.icon(onPressed: () => _tabs.animateTo(1), icon: const Icon(Icons.video_call), label: const Text('Manage videos')),
                     OutlinedButton.icon(onPressed: () => _tabs.animateTo(2), icon: const Icon(Icons.people_outline), label: const Text('Manage students')),
-                    OutlinedButton.icon(onPressed: () => _tabs.animateTo(3), icon: const Icon(Icons.workspace_premium), label: const Text('Subscriptions')),
+                    OutlinedButton.icon(onPressed: () => _tabs.animateTo(5), icon: const Icon(Icons.workspace_premium), label: const Text('Subscriptions')),
                   ]),
                 ],
               ))),
@@ -776,7 +776,8 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen>
                       '\nProvider status: ' + (p.providerStatus ?? p.status),
                     ),
                     isThreeLine: true,
-                    trailing: _chip(verified ? 'VERIFIED' : status.toUpperCase(), color),
+                    trailing: _chip(verified ? 'VERIFIED' :
+                      ((status == 'approved' || status == 'successful') ? 'UNVERIFIED' : status.toUpperCase()), color),
                   ),
                 );
               }),
