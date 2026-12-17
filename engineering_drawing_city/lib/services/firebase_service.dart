@@ -5,9 +5,6 @@ import 'package:flutter/foundation.dart';
 import 'package:google_sign_in/google_sign_in.dart';
 
 import 'package:engineering_drawing_city/models/app_settings_model.dart';
-import 'package:engineering_drawing_city/models/book_model.dart';
-import 'package:engineering_drawing_city/models/course_model.dart';
-import 'package:engineering_drawing_city/models/past_paper_model.dart';
 import 'package:engineering_drawing_city/models/payment_model.dart';
 import 'package:engineering_drawing_city/models/subscription_model.dart';
 import 'package:engineering_drawing_city/models/user_model.dart';
@@ -35,76 +32,8 @@ class AuthService {
 
   final Map<String, UserModel> _usersDb = {};
   void _initializeSeedUsers() {
-    // Seed student accounts with varying states including Terms & Conditions violations
-    final student1 = UserModel(
-      uid: 'student_01',
-      email: 'demo.student01@example.com',
-      name: 'Demo Student 01',
-      role: 'student',
-      year: 'Year 2',
-      program: 'Mechanical Engineering',
-      institution: 'Demo Institution',
-      phoneNumber: null,
-      isSuspended: false,
-      createdAt: DateTime.now().subtract(const Duration(days: 45)),
-      updatedAt: DateTime.now().subtract(const Duration(days: 10)),
-    );
-    _usersDb[student1.uid] = student1;
-    _usersDb[student1.email.toLowerCase()] = student1;
-
-    final student2 = UserModel(
-      uid: 'student_02',
-      email: 'demo.student02@example.com',
-      name: 'Demo Student 02',
-      role: 'student',
-      year: 'Year 3',
-      program: 'Civil Engineering',
-      institution: 'Demo Institution',
-      phoneNumber: '',
-      isSuspended: true,
-      suspensionReason: 'Demo suspension state for testing.',
-      suspendedAt: DateTime.now().subtract(const Duration(days: 2)),
-      createdAt: DateTime.now().subtract(const Duration(days: 30)),
-      updatedAt: DateTime.now().subtract(const Duration(days: 2)),
-    );
-    _usersDb[student2.uid] = student2;
-    _usersDb[student2.email.toLowerCase()] = student2;
-
-    final student3 = UserModel(
-      uid: 'student_03',
-      email: 'demo.student03@example.com',
-      name: 'Demo Student 03',
-      role: 'student',
-      year: 'Year 1',
-      program: 'Electrical & Electronics',
-      institution: 'Demo Institution',
-      phoneNumber: '',
-      isSuspended: true,
-      suspensionReason: 'Demo suspension state for testing.',
-      suspendedAt: DateTime.now().subtract(const Duration(hours: 18)),
-      createdAt: DateTime.now().subtract(const Duration(days: 14)),
-      updatedAt: DateTime.now().subtract(const Duration(hours: 18)),
-    );
-    _usersDb[student3.uid] = student3;
-    _usersDb[student3.email.toLowerCase()] = student3;
-
-    final student4 = UserModel(
-      uid: 'student_04',
-      email: 'demo.student04@example.com',
-      name: 'Demo Student 04',
-      role: 'student',
-      year: 'Year 2',
-      program: 'Geomatic Engineering',
-      institution: 'Demo Institution',
-      phoneNumber: '',
-      isSuspended: false,
-      createdAt: DateTime.now().subtract(const Duration(days: 20)),
-      updatedAt: DateTime.now().subtract(const Duration(days: 5)),
-    );
-    _usersDb[student4.uid] = student4;
-    _usersDb[student4.email.toLowerCase()] = student4;
-
-    // No auto-login — users must sign in explicitly
+    // Real student and administrator accounts are loaded only after Firebase
+    // Authentication succeeds. No sample or demo accounts are created.
     _currentUser = null;
     _userStreamController.add(null);
   }
@@ -585,62 +514,30 @@ class FirestoreService {
   factory FirestoreService() => _instance;
   FirestoreService._internal() {
     _initializeSeedData();
-    _listenToFirestoreContent();
   }
 
   final FirebaseFirestore _db = FirebaseFirestore.instance;
 
   // In-memory data store with reactive StreamControllers
-  final Map<String, CourseModel> _courses = {};
   final Map<String, VideoModel> _videos = {};
-  final Map<String, BookModel> _books = {};
-  final Map<String, PastPaperModel> _pastPapers = {};
   final Map<String, SubscriptionModel> _subscriptions = {};
   final Map<String, PaymentModel> _payments = {};
   final Map<String, StreamSubscription<QuerySnapshot<Map<String, dynamic>>>> _subscriptionWatchers = {};
   StreamSubscription<QuerySnapshot<Map<String, dynamic>>>? _videosContentSubscription;
-  StreamSubscription<QuerySnapshot<Map<String, dynamic>>>? _booksContentSubscription;
-  StreamSubscription<QuerySnapshot<Map<String, dynamic>>>? _pastPapersContentSubscription;
   StreamSubscription<DocumentSnapshot<Map<String, dynamic>>>? _appSettingsSubscription;
   String? _premiumContentUserId;
+  Timer? _subscriptionExpiryTimer;
   bool _legacySubscriptionMigrationStarted = false;
   final Map<String, UserModel> _users = {};
-  final Set<String> _remoteCourseIds = {};
   final Set<String> _remoteVideoIds = {};
-  final Set<String> _remoteBookIds = {};
-  final Set<String> _remotePastPaperIds = {};
   late AppSettingsModel _appSettings;
 
-  final StreamController<List<CourseModel>> _coursesController =
-      StreamController<List<CourseModel>>.broadcast();
   final StreamController<List<VideoModel>> _videosController =
       StreamController<List<VideoModel>>.broadcast();
-  final StreamController<List<BookModel>> _booksController =
-      StreamController<List<BookModel>>.broadcast();
-  final StreamController<List<PastPaperModel>> _pastPapersController =
-      StreamController<List<PastPaperModel>>.broadcast();
   final StreamController<List<SubscriptionModel>> _subscriptionsController =
       StreamController<List<SubscriptionModel>>.broadcast();
   final StreamController<List<PaymentModel>> _paymentsController =
       StreamController<List<PaymentModel>>.broadcast();
-
-  void _listenToFirestoreContent() {
-    // Course metadata and basic settings are available after sign-in.
-    // Premium lesson and document records are attached only after the current
-    // user is confirmed as an administrator or an active subscriber.
-    _db.collection('courses').snapshots().listen((snapshot) {
-      final ids = snapshot.docs.map((doc) => doc.id).toSet();
-      _courses.removeWhere((id, _) => _remoteCourseIds.contains(id) && !ids.contains(id));
-      _remoteCourseIds
-        ..clear()
-        ..addAll(ids);
-      for (final doc in snapshot.docs) {
-        _courses[doc.id] = CourseModel.fromMap(doc.id, doc.data());
-      }
-      _coursesController.add(getCoursesSync());
-    }, onError: (_) {});
-
-  }
 
   void _listenToAppSettings() {
     if (_appSettingsSubscription != null) return;
@@ -657,11 +554,32 @@ class FirestoreService {
   void _refreshPremiumContentAccess(String userId) {
     final user = AuthService().currentUser;
     if (user == null || user.uid != userId) return;
-    if (user.role == 'admin' || hasActiveSubscription(userId)) {
+    if (user.role == 'admin') {
+      _subscriptionExpiryTimer?.cancel();
       _listenToPremiumContent(userId);
+    } else if (hasActiveSubscription(userId)) {
+      _listenToPremiumContent(userId);
+      _scheduleSubscriptionExpiry(userId);
     } else if (_premiumContentUserId == userId) {
       _stopPremiumContentListeners();
     }
+  }
+
+  void _scheduleSubscriptionExpiry(String userId) {
+    _subscriptionExpiryTimer?.cancel();
+    final subscription = _subscriptions[userId];
+    if (subscription == null) return;
+    final remaining = subscription.expiryDate.difference(DateTime.now());
+    if (remaining <= Duration.zero) {
+      _stopPremiumContentListeners();
+      return;
+    }
+    _subscriptionExpiryTimer = Timer(remaining, () {
+      if (AuthService().currentUser?.uid == userId &&
+          !hasActiveSubscription(userId)) {
+        _stopPremiumContentListeners();
+      }
+    });
   }
 
   void _listenToPremiumContent(String userId) {
@@ -685,49 +603,19 @@ class FirestoreService {
       _videosController.add(getVideosSync());
     }, onError: (_) => _stopPremiumContentListeners());
 
-    _booksContentSubscription = _db.collection('books').snapshots().listen((snapshot) {
-      final ids = snapshot.docs.map((doc) => doc.id).toSet();
-      _books.removeWhere((id, _) => _remoteBookIds.contains(id) && !ids.contains(id));
-      _remoteBookIds
-        ..clear()
-        ..addAll(ids);
-      for (final doc in snapshot.docs) {
-        _books[doc.id] = BookModel.fromMap(doc.id, doc.data());
-      }
-      _booksController.add(getBooksSync());
-    }, onError: (_) => _stopPremiumContentListeners());
 
-    _pastPapersContentSubscription = _db.collection('past_papers').snapshots().listen((snapshot) {
-      final ids = snapshot.docs.map((doc) => doc.id).toSet();
-      _pastPapers.removeWhere((id, _) => _remotePastPaperIds.contains(id) && !ids.contains(id));
-      _remotePastPaperIds
-        ..clear()
-        ..addAll(ids);
-      for (final doc in snapshot.docs) {
-        _pastPapers[doc.id] = PastPaperModel.fromMap(doc.id, doc.data());
-      }
-      _pastPapersController.add(getPastPapersSync());
-    }, onError: (_) => _stopPremiumContentListeners());
   }
 
   void _stopPremiumContentListeners() {
+    _subscriptionExpiryTimer?.cancel();
+    _subscriptionExpiryTimer = null;
     _videosContentSubscription?.cancel();
-    _booksContentSubscription?.cancel();
-    _pastPapersContentSubscription?.cancel();
     _videosContentSubscription = null;
-    _booksContentSubscription = null;
-    _pastPapersContentSubscription = null;
     _premiumContentUserId = null;
 
     _videos.removeWhere((id, _) => _remoteVideoIds.contains(id));
-    _books.removeWhere((id, _) => _remoteBookIds.contains(id));
-    _pastPapers.removeWhere((id, _) => _remotePastPaperIds.contains(id));
     _remoteVideoIds.clear();
-    _remoteBookIds.clear();
-    _remotePastPaperIds.clear();
     _videosController.add(getVideosSync());
-    _booksController.add(getBooksSync());
-    _pastPapersController.add(getPastPapersSync());
   }
 
   void clearPremiumContentForSignOut(String? userId) {
@@ -742,248 +630,19 @@ class FirestoreService {
   }
 
   void _initializeSeedData() {
-    // 1. App Settings
+    // Start with clean catalogue data. Administrators add the platform's
+    // real videos and descriptions from the admin console.
     _appSettings = AppSettingsModel(
       appName: 'Engineering Drawing City',
       logo: 'assets/images/logo.png',
-      welcomeMessage:
-          'Master Engineering Drawing, CAD & Technical Graphics with Pro Video Modules',
+      welcomeMessage: 'Learn Engineering Drawing and AutoCAD through video lessons.',
       subscriptionPrice: 50.0,
       subscriptionDuration: '30 days',
-      paymentInstructions:
-          'Secure mobile money payment setup is in progress. The subscription price is K50 per month. Payments will be enabled after the payment gateway is configured.',
+      paymentInstructions: 'K50 provides 30 days of access to the video library.',
       aiEnabled: true,
-      contactInformation: 'Official support contact details pending confirmation.',
+      contactInformation: 'Contact the administrator for support.',
       maintenanceMode: false,
     );
-
-    // 2. Courses
-    final seedCourses = [
-      CourseModel(
-        id: 'course_01',
-        title: 'Fundamentals of Engineering Drawing',
-        description:
-            'Drawing instruments, standard sheet sizes (A0-A4), title blocks, line types, lettering, and plain & diagonal scales.',
-        imageUrl: '',
-        order: 1,
-        isPublished: true,
-        createdAt: DateTime.now().subtract(const Duration(days: 30)),
-        updatedAt: DateTime.now(),
-      ),
-      CourseModel(
-        id: 'course_02',
-        title: 'Orthographic Projections Masterclass',
-        description:
-            'First Angle and Third Angle projection rules, principal planes of projection, front/top/side views of solids and brackets.',
-        imageUrl: '',
-        order: 2,
-        isPublished: true,
-        createdAt: DateTime.now().subtract(const Duration(days: 28)),
-        updatedAt: DateTime.now(),
-      ),
-      CourseModel(
-        id: 'course_03',
-        title: 'Isometric & Axonometric Drawing',
-        description:
-            'Isometric axes at 30°, box construction method, 4-centre method for isometric circles and ellipses, oblique views.',
-        imageUrl: '',
-        order: 3,
-        isPublished: true,
-        createdAt: DateTime.now().subtract(const Duration(days: 25)),
-        updatedAt: DateTime.now(),
-      ),
-      CourseModel(
-        id: 'course_04',
-        title: 'Sectional Views & Conic Sections',
-        description:
-            'Cutting planes, full sections, half sections, offset sections, hatching conventions, and drawing ellipses and parabolas.',
-        imageUrl: '',
-        order: 4,
-        isPublished: true,
-        createdAt: DateTime.now().subtract(const Duration(days: 20)),
-        updatedAt: DateTime.now(),
-      ),
-      CourseModel(
-        id: 'course_05',
-        title: 'Machine Drawing, GD&T & CAD Essentials',
-        description:
-            'Thread profiles, bolts and nuts, limits, fits and tolerances, GD&T symbols, and introduction to 2D CAD drafting.',
-        imageUrl: '',
-        order: 5,
-        isPublished: true,
-        createdAt: DateTime.now().subtract(const Duration(days: 15)),
-        updatedAt: DateTime.now(),
-      ),
-    ];
-
-    for (var c in seedCourses) {
-      _courses[c.id] = c;
-    }
-
-    // 3. Videos
-    // Premium videos are loaded from protected Firestore records only after subscription/admin verification.
-
-
-    // 4. Seed Books
-    final seedBooks = [
-      BookModel(
-        id: 'book_01',
-        title: 'Engineering Drawing (N.D. Bhatt)',
-        author: 'N.D. Bhatt & V.M. Panchal',
-        description:
-            'The classic reference for engineering drawing covering all fundamentals, orthographic projections, and machine drawing in detail.',
-        courseId: 'course_01',
-        fileUrl: '',
-        isPublished: true,
-        createdAt: DateTime.now().subtract(const Duration(days: 60)),
-        updatedAt: DateTime.now(),
-      ),
-      BookModel(
-        id: 'book_02',
-        title: 'Engineering Graphics with AutoCAD',
-        author: 'James D. Bethune',
-        description:
-            'Integrates 2D and 3D CAD with traditional engineering graphics principles. Covers projections, sections, and GD&T.',
-        courseId: 'course_05',
-        fileUrl: '',
-        isPublished: true,
-        createdAt: DateTime.now().subtract(const Duration(days: 45)),
-        updatedAt: DateTime.now(),
-      ),
-      BookModel(
-        id: 'book_03',
-        title: 'Fundamentals of Technical Drawing',
-        author: 'Giesecke et al.',
-        description:
-            'Comprehensive textbook covering lines, lettering, geometric constructions, orthographic and isometric views.',
-        courseId: 'course_02',
-        fileUrl: '',
-        isPublished: true,
-        createdAt: DateTime.now().subtract(const Duration(days: 30)),
-        updatedAt: DateTime.now(),
-      ),
-    ];
-
-    for (var b in seedBooks) {
-      _books[b.id] = b;
-    }
-
-    // 5. Seed Past Papers
-    final seedPastPapers = [
-      PastPaperModel(
-        id: 'pp_01',
-        title: 'Test 1 – 2023 (Fundamentals)',
-        description: 'Drawing instruments, line types, and plain scales.',
-        year: '2023',
-        type: 'test1',
-        courseId: 'course_01',
-        fileUrl: '',
-        isPublished: true,
-        createdAt: DateTime.now().subtract(const Duration(days: 365)),
-        updatedAt: DateTime.now(),
-      ),
-      PastPaperModel(
-        id: 'pp_02',
-        title: 'Test 2 – 2023 (Projections)',
-        description: 'First and third angle projections problems.',
-        year: '2023',
-        type: 'test2',
-        courseId: 'course_02',
-        fileUrl: '',
-        isPublished: true,
-        createdAt: DateTime.now().subtract(const Duration(days: 350)),
-        updatedAt: DateTime.now(),
-      ),
-      PastPaperModel(
-        id: 'pp_03',
-        title: 'Sessional Exam – 2023',
-        description: 'Full course sessional examination covering all topics.',
-        year: '2023',
-        type: 'sessional',
-        courseId: 'course_01',
-        fileUrl: '',
-        isPublished: true,
-        createdAt: DateTime.now().subtract(const Duration(days: 330)),
-        updatedAt: DateTime.now(),
-      ),
-      PastPaperModel(
-        id: 'pp_04',
-        title: 'Test 1 – 2024 (Fundamentals)',
-        description: 'Drawing standards, title blocks, and lettering.',
-        year: '2024',
-        type: 'test1',
-        courseId: 'course_01',
-        fileUrl: '',
-        isPublished: true,
-        createdAt: DateTime.now().subtract(const Duration(days: 180)),
-        updatedAt: DateTime.now(),
-      ),
-      PastPaperModel(
-        id: 'pp_05',
-        title: 'Test 2 – 2024 (Isometric)',
-        description: 'Isometric box method and four-centre ellipse exercises.',
-        year: '2024',
-        type: 'test2',
-        courseId: 'course_03',
-        fileUrl: '',
-        isPublished: true,
-        createdAt: DateTime.now().subtract(const Duration(days: 165)),
-        updatedAt: DateTime.now(),
-      ),
-      PastPaperModel(
-        id: 'pp_06',
-        title: 'Sessional Exam – 2024',
-        description: 'Full sessional covering orthographic, isometric, and sectioning.',
-        year: '2024',
-        type: 'sessional',
-        courseId: 'course_02',
-        fileUrl: '',
-        isPublished: true,
-        createdAt: DateTime.now().subtract(const Duration(days: 140)),
-        updatedAt: DateTime.now(),
-      ),
-    ];
-
-    for (var pp in seedPastPapers) {
-      _pastPapers[pp.id] = pp;
-    }
-
-    // 6. Initial Subscriptions
-    final activeSub = SubscriptionModel(
-      id: 'sub_student_01',
-      userId: 'student_01',
-      status: 'active',
-      startDate: DateTime.now().subtract(const Duration(days: 5)),
-      expiryDate: DateTime.now().add(const Duration(days: 25)),
-      amount: 10.0,
-      paymentReference: 'MM-TXN-8849201',
-      approvedBy: 'admin_01',
-      createdAt: DateTime.now().subtract(const Duration(days: 5)),
-    );
-    _subscriptions[activeSub.userId] = activeSub;
-
-    // 7. Seed Payments
-    final pendingPayment = PaymentModel(
-      id: 'pay_001',
-      userId: 'student_01',
-      amount: 10.0,
-      paymentReference: 'MM-REF-9923841',
-      status: 'pending',
-      submittedAt: DateTime.now().subtract(const Duration(hours: 2)),
-    );
-    _payments[pendingPayment.id] = pendingPayment;
-
-    final approvedPayment = PaymentModel(
-      id: 'pay_002',
-      userId: 'student_01',
-      amount: 10.0,
-      paymentReference: 'MM-TXN-8849201',
-      status: 'approved',
-      submittedAt: DateTime.now().subtract(const Duration(days: 5)),
-      reviewedAt: DateTime.now().subtract(const Duration(days: 5)),
-      reviewedBy: 'admin_01',
-    );
-    _payments[approvedPayment.id] = approvedPayment;
   }
 
   // ================= USERS =================
@@ -1005,50 +664,6 @@ class FirestoreService {
     return Stream.value(null);
   }
 
-  // ================= COURSES =================
-  Future<void> saveCourse(CourseModel course) async {
-    _courses[course.id] = course;
-    _coursesController.add(_courses.values.toList()..sort((a, b) => a.order.compareTo(b.order)));
-    try {
-      await _db.collection('courses').doc(course.id).set(course.toMap());
-    } catch (_) {}
-  }
-
-  Stream<List<CourseModel>> getCourses() {
-    final list = _courses.values.toList()..sort((a, b) => a.order.compareTo(b.order));
-    return _coursesController.stream.transform(
-      StreamTransformer<List<CourseModel>, List<CourseModel>>.fromHandlers(
-        handleData: (data, sink) => sink.add(data),
-      ),
-    ).asBroadcastStream(
-      onListen: (subscription) {
-        _coursesController.add(list);
-      },
-    );
-  }
-
-  List<CourseModel> getCoursesSync() {
-    return _courses.values.toList()..sort((a, b) => a.order.compareTo(b.order));
-  }
-
-  Future<CourseModel?> getCourse(String courseId) async {
-    return _courses[courseId];
-  }
-
-  Future<void> updateCourse(CourseModel course) async {
-    await _db.collection('courses').doc(course.id).set(course.toMap());
-    _courses[course.id] = course;
-    _coursesController.add(_courses.values.toList()..sort((a, b) => a.order.compareTo(b.order)));
-  }
-
-  Future<void> deleteCourse(String courseId) async {
-    _courses.remove(courseId);
-    _coursesController.add(_courses.values.toList()..sort((a, b) => a.order.compareTo(b.order)));
-    try {
-      await _db.collection('courses').doc(courseId).delete();
-    } catch (_) {}
-  }
-
   // ================= VIDEOS =================
   Future<void> saveVideo(VideoModel video) async {
     await _db.collection('videos').doc(video.id).set(video.toMap());
@@ -1057,7 +672,7 @@ class FirestoreService {
   }
 
   Stream<List<VideoModel>> getVideos() {
-    final list = _videos.values.toList()..sort((a, b) => a.order.compareTo(b.order));
+    final list = getVideosSync();
     return _videosController.stream.asBroadcastStream(
       onListen: (sub) {
         _videosController.add(list);
@@ -1066,26 +681,25 @@ class FirestoreService {
   }
 
   List<VideoModel> getVideosSync() {
-    return _videos.values.toList()..sort((a, b) => a.order.compareTo(b.order));
-  }
-
-  Stream<List<VideoModel>> getVideosByCourse(String courseId) {
-    final list = _videos.values
-        .where((v) => v.courseId == courseId)
-        .toList()
-      ..sort((a, b) => a.order.compareTo(b.order));
-    return Stream.value(list);
-  }
-
-  List<VideoModel> getVideosByCourseSync(String courseId) {
-    return _videos.values
-        .where((v) => v.courseId == courseId)
-        .toList()
-      ..sort((a, b) => a.order.compareTo(b.order));
+    final user = AuthService().currentUser;
+    if (user == null ||
+        (user.role != 'admin' && !hasActiveSubscription(user.uid))) {
+      return [];
+    }
+    return _videos.values.toList()
+      ..sort((a, b) {
+        final titleOrder = a.title.toLowerCase().compareTo(b.title.toLowerCase());
+        if (titleOrder != 0) return titleOrder;
+        return a.description.toLowerCase().compareTo(b.description.toLowerCase());
+      });
   }
 
   Future<VideoModel?> getVideo(String videoId) async {
-    return _videos[videoId];
+    final videos = getVideosSync();
+    for (final video in videos) {
+      if (video.id == videoId) return video;
+    }
+    return null;
   }
 
   Future<void> updateVideo(VideoModel video) async {
@@ -1101,94 +715,6 @@ class FirestoreService {
     _videosController.add(_videos.values.toList()..sort((a, b) => a.order.compareTo(b.order)));
     try {
       await _db.collection('videos').doc(videoId).delete();
-    } catch (_) {}
-  }
-
-  // ================= BOOKS =================
-  Future<void> saveBook(BookModel book) async {
-    await _db.collection('books').doc(book.id).set(book.toMap());
-    _books[book.id] = book;
-    _booksController.add(_books.values.toList());
-  }
-
-  Stream<List<BookModel>> getBooks() {
-    final list = _books.values.toList();
-    return _booksController.stream.asBroadcastStream(
-      onListen: (sub) {
-        _booksController.add(list);
-      },
-    );
-  }
-
-  List<BookModel> getBooksSync() {
-    return _books.values.toList();
-  }
-
-  List<BookModel> getBooksByCourseSync(String courseId) {
-    return _books.values.where((b) => b.courseId == courseId).toList();
-  }
-
-  Future<void> updateBook(BookModel book) async {
-    _books[book.id] = book;
-    _booksController.add(_books.values.toList());
-    try {
-      await _db.collection('books').doc(book.id).update(book.toMap());
-    } catch (_) {}
-  }
-
-  Future<void> deleteBook(String bookId) async {
-    _books.remove(bookId);
-    _booksController.add(_books.values.toList());
-    try {
-      await _db.collection('books').doc(bookId).delete();
-    } catch (_) {}
-  }
-
-  // ================= PAST PAPERS =================
-  Future<void> savePastPaper(PastPaperModel paper) async {
-    await _db.collection('past_papers').doc(paper.id).set(paper.toMap());
-    _pastPapers[paper.id] = paper;
-    _pastPapersController.add(_pastPapers.values.toList());
-  }
-
-  Stream<List<PastPaperModel>> getPastPapers() {
-    final list = _pastPapers.values.toList();
-    return _pastPapersController.stream.asBroadcastStream(
-      onListen: (sub) {
-        _pastPapersController.add(list);
-      },
-    );
-  }
-
-  List<PastPaperModel> getPastPapersSync() {
-    return _pastPapers.values.toList();
-  }
-
-  List<PastPaperModel> getPastPapersByYearAndType(String year, String type) {
-    return _pastPapers.values
-        .where((pp) => pp.year == year && pp.type == type)
-        .toList();
-  }
-
-  List<String> getAvailablePastPaperYears() {
-    final years = _pastPapers.values.map((pp) => pp.year).toSet().toList();
-    years.sort((a, b) => b.compareTo(a)); // newest first
-    return years;
-  }
-
-  Future<void> updatePastPaper(PastPaperModel paper) async {
-    _pastPapers[paper.id] = paper;
-    _pastPapersController.add(_pastPapers.values.toList());
-    try {
-      await _db.collection('past_papers').doc(paper.id).update(paper.toMap());
-    } catch (_) {}
-  }
-
-  Future<void> deletePastPaper(String paperId) async {
-    _pastPapers.remove(paperId);
-    _pastPapersController.add(_pastPapers.values.toList());
-    try {
-      await _db.collection('past_papers').doc(paperId).delete();
     } catch (_) {}
   }
 
@@ -1368,9 +894,7 @@ class FirestoreService {
   }
 
   List<PaymentModel> getAllPaymentsSync() {
-    return _payments.values
-        .where((payment) => payment.userId != 'student_01')
-        .toList()
+    return _payments.values.toList()
       ..sort((a, b) => b.submittedAt.compareTo(a.submittedAt));
   }
 

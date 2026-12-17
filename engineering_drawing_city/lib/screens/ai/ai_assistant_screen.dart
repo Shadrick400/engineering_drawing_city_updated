@@ -25,7 +25,7 @@ class _AIAssistantScreenState extends State<AIAssistantScreen> {
   AppSettingsModel? _appSettings;
   StreamSubscription? _subscriptionUpdates;
 
-  // Quick prompts are sourced from app content (courses, videos, books, papers)
+  // Quick prompts are sourced from published video lessons.
   List<String> _quickPrompts = [];
 
   @override
@@ -57,7 +57,7 @@ class _AIAssistantScreenState extends State<AIAssistantScreen> {
           'The student subscription is K50 per month. Secure mobile money checkout is being prepared:\n'
           '• Full AI tutoring on all course topics\n'
           '• Instant answers on projections, GD&T, isometric views\n'
-          '• Past paper guidance\n\n'
+          '• Step-by-step explanations for video lesson topics\n\n'
           'Payment collection is not available yet. Please check back when checkout is enabled.';
     }
     return 'Hello! I am your Engineering Drawing & CAD AI Tutor.\n\n'
@@ -73,7 +73,6 @@ class _AIAssistantScreenState extends State<AIAssistantScreen> {
   void _buildQuickPrompts() {
     // Build quick prompts from actual app content
     final videos = _firestoreService.getVideosSync();
-    final books = _firestoreService.getBooksSync();
 
     _quickPrompts = [
       '1st vs 3rd Angle Projections',
@@ -92,13 +91,6 @@ class _AIAssistantScreenState extends State<AIAssistantScreen> {
       }
     }
 
-    // Add book-based prompts
-    for (final b in books.take(2)) {
-      final prompt = 'Topics covered in "${b.title}"';
-      if (!_quickPrompts.contains(prompt)) {
-        _quickPrompts.add(prompt);
-      }
-    }
   }
 
   Future<void> _loadAppSettings() async {
@@ -180,8 +172,7 @@ class _AIAssistantScreenState extends State<AIAssistantScreen> {
       'top view', 'side view', 'a0', 'a1', 'a2', 'a3', 'a4', 'sheet',
       'instrument', 'compass', 'set square', 't-square', 'pencil',
       'rivet', 'key', 'pin', 'bearing', 'engineering drawing',
-      'technical drawing', 'machine drawing', 'book', 'past paper',
-      'test', 'sessional', 'exam', 'course', 'lesson', 'video',
+      'technical drawing', 'machine drawing', 'lesson', 'video', 'autocad', 'cad',
       'copperbelt', 'cbu', 'edc', 'beng', 'mining', 'chemical',
     ];
     final lq = q.toLowerCase();
@@ -191,42 +182,24 @@ class _AIAssistantScreenState extends State<AIAssistantScreen> {
   String _generateKnowledgeResponse(String query) {
     final q = query.toLowerCase();
 
-    // Check if query is about app-available resources
-    if (q.contains('book') || q.contains('textbook') || q.contains('reference')) {
-      final books = _firestoreService.getBooksSync();
-      if (books.isEmpty) {
-        return 'No books have been uploaded yet. Please check the Books tab under Courses for updates.';
-      }
-      final bookList = books.map((b) => '📚 **${b.title}** by ${b.author}\n   ${b.description}').join('\n\n');
-      return '**Books Available in Engineering Drawing City:**\n\n$bookList\n\nOpen the Books tab in Courses to read them inside the app (view-only protected mode).';
-    }
-
-    if (q.contains('past paper') || q.contains('test 1') || q.contains('test 2') ||
-        q.contains('sessional') || q.contains('exam')) {
-      final papers = _firestoreService.getPastPapersSync();
-      if (papers.isEmpty) {
-        return 'No past papers have been uploaded yet. Check the Past Papers tab under Courses for the latest additions.';
-      }
-      final years = _firestoreService.getAvailablePastPaperYears();
-      final paperInfo = years.map((year) {
-        final test1 = papers.where((p) => p.year == year && p.type == 'test1').length;
-        final test2 = papers.where((p) => p.year == year && p.type == 'test2').length;
-        final sess = papers.where((p) => p.year == year && p.type == 'sessional').length;
-        return '📅 **$year**: Test 1 ($test1), Test 2 ($test2), Sessional ($sess)';
-      }).join('\n');
-      return '**Past Papers Available:**\n\n$paperInfo\n\nOpen the Past Papers tab in Courses → filter by year to view them inside the app (downloads disabled).';
-    }
-
     if (q.contains('video') || q.contains('lesson') || q.contains('watch')) {
       final videos = _firestoreService.getVideosSync();
-      final courses = _firestoreService.getCoursesSync();
-      final courseSummary = courses.map((c) {
-        final vids = _firestoreService.getVideosByCourseSync(c.id);
-        return '🎬 **${c.title}** — ${vids.length} video${vids.length == 1 ? "" : "s"}';
-      }).join('\n');
-      return '**Video Lessons in this App:**\n\n$courseSummary\n\n'
-          'Total: ${videos.length} lessons across ${courses.length} courses.\n'
-          'Open the Videos tab in Courses to watch them.';
+      final engineeringDrawing = videos
+          .where((video) => !video.category.toLowerCase().contains('autocad'))
+          .toList()
+        ..sort((a, b) => a.title.toLowerCase().compareTo(b.title.toLowerCase()));
+      final autocad = videos
+          .where((video) => video.category.toLowerCase().contains('autocad'))
+          .toList()
+        ..sort((a, b) => a.title.toLowerCase().compareTo(b.title.toLowerCase()));
+      final drawingTitles = engineeringDrawing.map((video) => '• ${video.title}').join('\n');
+      final autocadTitles = autocad.map((video) => '• ${video.title}').join('\n');
+      return '**Video Library**\n\n'
+          '**Engineering Drawing (${engineeringDrawing.length})**\n'
+          '${drawingTitles.isEmpty ? "No videos published yet." : drawingTitles}\n\n'
+          '**AutoCAD (${autocad.length})**\n'
+          '${autocadTitles.isEmpty ? "No videos published yet." : autocadTitles}\n\n'
+          'Open the Video Library and choose the section you want to study.';
     }
 
     // Check if query is out of scope
@@ -238,7 +211,6 @@ class _AIAssistantScreenState extends State<AIAssistantScreen> {
           '• Sectional views & hatching conventions\n'
           '• Machine drawing, GD&T, limits & fits\n'
           '• Drawing standards, scales, lettering\n'
-          '• Books and past papers in this app\n\n'
           'Please rephrase your question to relate to engineering drawing topics.';
     }
 
@@ -252,7 +224,7 @@ class _AIAssistantScreenState extends State<AIAssistantScreen> {
           '  - Top View is drawn **above** the Front View.\n'
           '  - Left Side View is drawn on the **left** of Front View.\n\n'
           'Standard projection symbols on the title block show a truncated cone to identify which system is used.\n\n'
-          '📺 *Watch: Course #02 – "First Angle vs Third Angle Projection Concepts"*';
+          'Browse the Engineering Drawing videos for a related projection lesson.';
     }
 
     if (q.contains('ellipse') || q.contains('isometric circle') || q.contains('four-centre') || q.contains('4 center') || q.contains('four center')) {
@@ -263,7 +235,7 @@ class _AIAssistantScreenState extends State<AIAssistantScreen> {
           '4. The intersections of these lines provide 2 small arc centers (R1).\n'
           '5. The obtuse corners themselves serve as the 2 large arc centers (R2).\n'
           '6. Strike four tangent arcs to form a continuous isometric ellipse.\n\n'
-          '📺 *Watch: Course #03 – "Drawing Isometric Circles with the Four-Centre Method"*';
+          'Browse the Engineering Drawing videos for an isometric drawing lesson.';
     }
 
     if (q.contains('gd&t') || q.contains('datum') || q.contains('geometric') || q.contains('feature control')) {
@@ -276,7 +248,7 @@ class _AIAssistantScreenState extends State<AIAssistantScreen> {
           '  - Location: True Position (⌖), Concentricity (◎), Symmetry (⌯)\n'
           '  - Runout: Circular Runout (↗), Total Runout (⇗)\n\n'
           'Datums represent mathematically ideal reference planes or axes.\n\n'
-          '📺 *Watch: Course #05 – "GD&T Symbols, Datums & Feature Control Frames"*';
+          'Browse the video library for a related lesson.';
     }
 
     if (q.contains('limits') || q.contains('fits') || q.contains('hole') || q.contains('shaft')) {
@@ -287,7 +259,7 @@ class _AIAssistantScreenState extends State<AIAssistantScreen> {
           '  1. **Clearance Fit:** Hole is always larger than shaft (e.g., H7/g6, loose running/sliding).\n'
           '  2. **Transition Fit:** Tolerance zones overlap; may be tight or loose (e.g., H7/k6, location fit).\n'
           '  3. **Interference Fit:** Shaft is always larger than hole; requires press or heat (e.g., H7/p6, permanent press fit).\n\n'
-          '📺 *Watch: Course #05 – "Limits, Fits & Tolerances in Machine Drawing"*';
+          'Browse the video library for a related lesson.';
     }
 
     if (q.contains('hatching') || q.contains('section') || q.contains('cutting plane')) {
@@ -296,7 +268,7 @@ class _AIAssistantScreenState extends State<AIAssistantScreen> {
           '• Spacing between lines should be uniform (1.5mm to 3mm depending on drawing size).\n'
           '• Adjacent parts in an assembly must be hatched in opposite directions (45° left vs 45° right) or staggered pitches.\n'
           '• **Parts NEVER sectioned longitudinally:** Shafts, bolts, nuts, rivets, keys, pins, ribs/webs, and ball bearings.\n\n'
-          '📺 *Watch: Course #04 – "Full Sectional Views & Hatching Standards"*';
+          'Browse the video library for a related lesson.';
     }
 
     if (q.contains('sheet') || q.contains('a0') || q.contains('a1') || q.contains('a2') || q.contains('a3') || q.contains('a4')) {
@@ -307,7 +279,7 @@ class _AIAssistantScreenState extends State<AIAssistantScreen> {
           '• **A3:** 297 × 420 mm (Common student manual drafting size)\n'
           '• **A4:** 210 × 297 mm (Standard project reports & CAD printouts)\n\n'
           'Title blocks are conventionally located at the bottom-right corner of the sheet (max width 170mm).\n\n'
-          '📺 *Watch: Course #01 – "Drafting Instruments & Drawing Sheet Setup"*';
+          'Browse the video library for a related lesson.';
     }
 
     if (q.contains('scale') || q.contains('plain scale') || q.contains('diagonal scale')) {
@@ -317,7 +289,7 @@ class _AIAssistantScreenState extends State<AIAssistantScreen> {
           '**Diagonal Scale:** Represents three units by using diagonals to interpolate sub-divisions.\n'
           '  Extra construction: Draw verticals and diagonals within the subdivided leftmost unit.\n\n'
           '**Representative Fraction (RF) = Drawing Size / Actual Size**\n\n'
-          '📺 *Watch: Course #01 – "Plain Scales and Diagonal Scales Worked Examples"*';
+          'Browse the video library for a related lesson.';
     }
 
     if (q.contains('isometric') || q.contains('axonometric') || q.contains('box method')) {
@@ -327,7 +299,7 @@ class _AIAssistantScreenState extends State<AIAssistantScreen> {
           '• True lengths along isometric axes: use actual dimensions.\n'
           '• Non-isometric lines: locate end points and join — they are NOT measured directly.\n'
           '• Circles become ellipses in isometric views (use Four-Centre Method for accuracy).\n\n'
-          '📺 *Watch: Course #03 – "Isometric Projection Principles & The Box Method"*';
+          'Browse the Engineering Drawing videos for isometric projection lessons.';
     }
 
     if (q.contains('cad') || q.contains('autocad') || q.contains('computer')) {
@@ -337,14 +309,14 @@ class _AIAssistantScreenState extends State<AIAssistantScreen> {
           '• **Polar Tracking:** Constrains cursor movement to set angles (30°, 45°, 90°, etc.).\n'
           '• **Dimension Styles:** ANSI, ISO standards; text height and arrow size.\n'
           '• **Plotting:** Scale drawing to paper size; set lineweights per layer.\n\n'
-          '📺 *Watch: Course #05 – "Introduction to AutoCAD 2D Drafting for Students"*';
+          'Browse the AutoCAD videos for practical 2D drafting lessons.';
     }
 
     return 'Thank you for your question on **"$query"**.\n\n'
         'In technical engineering drawing:\n'
         '• Always adhere to ISO 128 drafting standards for line weight, text height (3.5mm for notes, 5mm for titles), and unidirectional dimensioning.\n'
         '• Ensure projection planes (Horizontal Plane, Vertical Plane, Profile Plane) remain aligned with proper folding line references (X-Y datum).\n'
-        '• Check out our **Videos**, **Books**, and **Past Papers** tabs in Courses for comprehensive worked examples!\n\n'
+        '• Explore the Engineering Drawing and AutoCAD video sections for worked examples.\n\n'
         '_Tip: For best results, ask about specific topics like projections, isometric drawing, GD&T, or sections._';
   }
 

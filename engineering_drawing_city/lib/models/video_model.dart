@@ -5,6 +5,7 @@ class VideoModel {
   final String youtubeVideoId;
   final String thumbnailUrl;
   final String courseId;
+  final String category;
   final int order;
   final bool isPublished;
   final DateTime createdAt;
@@ -16,7 +17,8 @@ class VideoModel {
     required this.description,
     required this.youtubeVideoId,
     required this.thumbnailUrl,
-    required this.courseId,
+    this.courseId = '',
+    this.category = 'Engineering Drawing',
     required this.order,
     required this.isPublished,
     required this.createdAt,
@@ -31,6 +33,7 @@ class VideoModel {
       youtubeVideoId: data['youtubeVideoId'] ?? '',
       thumbnailUrl: data['thumbnailUrl'] ?? '',
       courseId: data['courseId'] ?? '',
+      category: data['category'] ?? 'Engineering Drawing',
       order: data['order'] ?? 0,
       isPublished: data['isPublished'] ?? true,
       createdAt: data['createdAt'] != null
@@ -49,6 +52,7 @@ class VideoModel {
       'youtubeVideoId': youtubeVideoId,
       'thumbnailUrl': thumbnailUrl,
       'courseId': courseId,
+      'category': category,
       'order': order,
       'isPublished': isPublished,
       'createdAt': createdAt.toIso8601String(),

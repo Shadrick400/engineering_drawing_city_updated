@@ -1,7 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:http/http.dart' as http;
 
@@ -22,13 +21,23 @@ class _ProfileScreenState extends State<ProfileScreen> {
   final FirestoreService _firestoreService = FirestoreService();
   final AuthService _authService = AuthService();
   StreamSubscription? _subscriptionUpdates;
+  Timer? _subscriptionExpiryTimer;
 
   @override
   void initState() {
     super.initState();
     final user = _authService.currentUser;
     if (user != null && user.role != 'admin') {
-      _subscriptionUpdates = _firestoreService.getSubscription(user.uid).listen((_) {
+      _subscriptionUpdates = _firestoreService.getSubscription(user.uid).listen((subscription) {
+        _subscriptionExpiryTimer?.cancel();
+        if (subscription != null) {
+          final remaining = subscription.expiryDate.difference(DateTime.now());
+          if (remaining > Duration.zero) {
+            _subscriptionExpiryTimer = Timer(remaining, () {
+              if (mounted) setState(() {});
+            });
+          }
+        }
         if (mounted) setState(() {});
       });
     }
@@ -37,6 +46,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
   @override
   void dispose() {
     _subscriptionUpdates?.cancel();
+    _subscriptionExpiryTimer?.cancel();
     super.dispose();
   }
   @override
@@ -101,10 +111,18 @@ class _ProfileScreenState extends State<ProfileScreen> {
                 _buildPaymentHistory(payments),
                 const SizedBox(height: 20),
 
-                // Account Actions
-                _buildAccountActions(user),
-                const SizedBox(height: 20),
-
+                const SizedBox(height: 12),
+                SizedBox(
+                  width: double.infinity,
+                  child: OutlinedButton.icon(
+                    icon: const Icon(Icons.settings),
+                    label: const Text('Settings'),
+                    onPressed: () => Navigator.pushNamed(context, '/settings'),
+                    style: OutlinedButton.styleFrom(
+                      padding: const EdgeInsets.symmetric(vertical: 14),
+                    ),
+                  ),
+                ),
                 const SizedBox(height: 32),
               ],
             ),
@@ -353,7 +371,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                     borderRadius: BorderRadius.circular(12),
                   ),
                   child: Text(
-                    isAdministrator ? 'ADMIN ACCESS' : (hasActiveSub ? 'ACTIVE' : 'NOT ACTIVE'),
+                    isAdministrator ? 'ADMIN ACCESS' : (hasActiveSub ? 'ACTIVE' : 'EXPIRED / NOT ACTIVE'),
                     style: TextStyle(
                       color: isAdministrator || hasActiveSub
                           ? AppTheme.successGreen
@@ -367,49 +385,105 @@ class _ProfileScreenState extends State<ProfileScreen> {
             ),
             const SizedBox(height: 12),
             if (isAdministrator)
-              const Text('Administrator accounts have complimentary access to all app features.')
-            else if (hasActiveSub && sub != null) ...[
+              const Text('Administrator access is enabled.')
+            else if (hasActiveSub && sub != null)
               Text(
-                'Your access expires on ${sub.expiryDate.toLocal().toString().split(' ')[0]}.',
+                'Your video access is active until ${sub.expiryDate.toLocal().toString().split(' ')[0]}.',
                 style: const TextStyle(fontSize: 13, color: Colors.black87),
-              ),
-            ] else ...[
+              )
+            else
               const Text(
-                'Student subscription: K50 per month.',
-                style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
+                'K50 gives you 30 days of access to Engineering Drawing and AutoCAD videos.',
+                style: TextStyle(fontSize: 13, color: AppTheme.textMuted),
               ),
-              const SizedBox(height: 8),
-              const Text(
-                'Pay K50 for 30 days of access. Choose AIRTEL or MTN below. '
-                'Mobile-money checkout is being prepared and is not live yet. '
-                'No payment will be taken during this stage.',
-                style: TextStyle(fontSize: 12, color: AppTheme.textMuted),
+            const SizedBox(height: 14),
+            SizedBox(
+              width: double.infinity,
+              child: ElevatedButton.icon(
+                icon: const Icon(Icons.workspace_premium),
+                label: const Text('Subscription'),
+                onPressed: () => _showSubscriptionOptions(user, hasActiveSub, sub),
               ),
-              const SizedBox(height: 14),
-              Row(
-                children: [
-                  Expanded(
-                    child: ElevatedButton(
-                      onPressed: () => _showMobileMoneyPayment(user, 'AIRTEL'),
-                      child: const Text('AIRTEL'),
-                    ),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: ElevatedButton(
-                      onPressed: () => _showMobileMoneyPayment(user, 'MTN'),
-                      child: const Text('MTN'),
-                    ),
-                  ),
-                ],
-              ),
-            ],
+            ),
           ],
         ),
       ),
     );
   }
 
+  Future<void> _showSubscriptionOptions(
+      UserModel user, bool hasActiveSub, dynamic sub) async {
+    if (user.role == 'admin') {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Administrator access is already active.')),
+      );
+      return;
+    }
+    await showDialog<void>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Choose a payment method'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (hasActiveSub && sub != null) ...[
+              const Icon(Icons.verified, color: AppTheme.successGreen, size: 38),
+              const SizedBox(height: 12),
+              const Text(
+                'Your subscription is active. New payments are unavailable until it expires.',
+                textAlign: TextAlign.center,
+              ),
+              const SizedBox(height: 8),
+              Text(
+                'Expiry date: ${sub.expiryDate.toLocal().toString().split(' ')[0]}',
+                style: const TextStyle(fontWeight: FontWeight.bold),
+              ),
+            ] else ...[
+              const Text('Subscription: K50 for 30 days.'),
+              const SizedBox(height: 16),
+              SizedBox(
+                width: double.infinity,
+                child: ElevatedButton(
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: const Color(0xFFE60000),
+                    foregroundColor: Colors.white,
+                    padding: const EdgeInsets.symmetric(vertical: 14),
+                  ),
+                  onPressed: () {
+                    Navigator.pop(dialogContext);
+                    _showMobileMoneyPayment(user, 'AIRTEL');
+                  },
+                  child: const Text('AIRTEL'),
+                ),
+              ),
+              const SizedBox(height: 10),
+              SizedBox(
+                width: double.infinity,
+                child: ElevatedButton(
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: const Color(0xFFFFCC00),
+                    foregroundColor: Colors.black,
+                    padding: const EdgeInsets.symmetric(vertical: 14),
+                  ),
+                  onPressed: () {
+                    Navigator.pop(dialogContext);
+                    _showMobileMoneyPayment(user, 'MTN');
+                  },
+                  child: const Text('MTN'),
+                ),
+              ),
+            ],
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext),
+            child: const Text('Close'),
+          ),
+        ],
+      ),
+    );
+  }
 
   Future<Map<String, dynamic>> _callPaymentApi(
     String baseUrl,
@@ -665,217 +739,4 @@ class _ProfileScreenState extends State<ProfileScreen> {
     );
   }
 
-  Widget _buildAccountActions(UserModel user) {
-    return Card(
-      elevation: 2,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-      child: Column(
-        children: [
-          const Padding(
-            padding: EdgeInsets.fromLTRB(18, 18, 18, 8),
-            child: Row(
-              children: [
-                Icon(Icons.settings, color: AppTheme.primaryBlue),
-                SizedBox(width: 10),
-                Text('Profile Settings', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: AppTheme.darkNavy)),
-              ],
-            ),
-          ),
-          const Divider(height: 1),
-          ListTile(
-            leading: const Icon(Icons.edit, color: AppTheme.primaryBlue),
-            title: const Text('Edit Full Name'),
-            onTap: () => _showEditNameDialog(user),
-          ),
-          const Divider(height: 1),
-          ListTile(
-            leading: const Icon(Icons.phone_android, color: AppTheme.primaryBlue),
-            title: const Text('Edit Phone Number'),
-            subtitle: Text(
-              user.phoneNumber?.isNotEmpty == true
-                  ? user.phoneNumber!
-                  : 'Not set',
-              style: const TextStyle(fontSize: 12),
-            ),
-            onTap: () => _showEditPhoneDialog(user),
-          ),
-          const Divider(height: 1),
-          ListTile(
-            leading: const Icon(Icons.school, color: AppTheme.primaryBlue),
-            title: const Text('Edit Programme & Year'),
-            onTap: () => _showEditAcademicDialog(user),
-          ),
-          const Divider(height: 1),
-          ListTile(
-            leading: const Icon(Icons.logout, color: AppTheme.errorRed),
-            title: const Text('Sign Out',
-                style: TextStyle(color: AppTheme.errorRed)),
-            onTap: () async {
-              await _authService.signOut();
-              if (!mounted) return;
-              Navigator.pushNamedAndRemoveUntil(
-                  context, '/login', (route) => false);
-            },
-          ),
-        ],
-      ),
-    );
-  }
-
-  // ── DIALOGS ──
-
-  void _showEditNameDialog(UserModel user) {
-    final controller = TextEditingController(text: user.name);
-
-    showDialog(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-        title: const Text('Update Display Name'),
-        content: TextField(
-          controller: controller,
-          decoration: const InputDecoration(labelText: 'Full Name'),
-        ),
-        actions: [
-          TextButton(
-              onPressed: () => Navigator.pop(ctx),
-              child: const Text('Cancel')),
-          ElevatedButton(
-            onPressed: () async {
-              final newName = controller.text.trim();
-              if (newName.isNotEmpty) {
-                final updated = user.copyWith(
-                  name: newName,
-                  updatedAt: DateTime.now(),
-                );
-                await _firestoreService.saveUser(updated);
-                _authService.setCurrentUser(updated);
-                setState(() {});
-              }
-              Navigator.pop(ctx);
-            },
-            child: const Text('Save'),
-          ),
-        ],
-      ),
-    );
-  }
-
-  void _showEditPhoneDialog(UserModel user) {
-    final controller =
-        TextEditingController(text: user.phoneNumber ?? '');
-
-    showDialog(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-        title: const Text('Update Phone Number'),
-        content: TextField(
-          controller: controller,
-          keyboardType: TextInputType.phone,
-          inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-          decoration: const InputDecoration(
-            labelText: 'Mobile Number',
-            hintText: 'e.g. 0972123456',
-            prefixIcon:
-                Icon(Icons.phone_android, color: AppTheme.primaryBlue),
-            helperText: 'Used for future mobile money payment prompts',
-          ),
-        ),
-        actions: [
-          TextButton(
-              onPressed: () => Navigator.pop(ctx),
-              child: const Text('Cancel')),
-          ElevatedButton(
-            onPressed: () async {
-              final phone = controller.text.trim();
-              if (phone.isNotEmpty) {
-                final updated = user.copyWith(
-                  phoneNumber: phone,
-                  updatedAt: DateTime.now(),
-                );
-                await _firestoreService.saveUser(updated);
-                _authService.setCurrentUser(updated);
-                setState(() {});
-              }
-              Navigator.pop(ctx);
-            },
-            child: const Text('Save'),
-          ),
-        ],
-      ),
-    );
-  }
-
-  void _showEditAcademicDialog(UserModel user) {
-    final yearController = TextEditingController(text: user.year ?? '');
-    final programmeController = TextEditingController(text: user.program ?? '');
-
-    showDialog(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-        title: const Text('Update Academic Details'),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            TextField(
-              controller: programmeController,
-              textCapitalization: TextCapitalization.words,
-              decoration: const InputDecoration(
-                labelText: 'Programme',
-                hintText: 'e.g. Civil Engineering',
-              ),
-            ),
-            const SizedBox(height: 14),
-            TextField(
-              controller: yearController,
-              textCapitalization: TextCapitalization.words,
-              decoration: const InputDecoration(
-                labelText: 'Year of Study',
-                hintText: 'e.g. Year 2',
-              ),
-            ),
-          ],
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: const Text('Cancel'),
-          ),
-          ElevatedButton(
-            onPressed: () async {
-              final programme = programmeController.text.trim();
-              final year = yearController.text.trim();
-              if (programme.isEmpty || year.isEmpty) {
-                ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(
-                    content: Text('Enter both your programme and year of study.'),
-                  ),
-                );
-                return;
-              }
-              final updated = user.copyWith(
-                year: year,
-                program: programme,
-                updatedAt: DateTime.now(),
-              );
-              try {
-                await _firestoreService.saveUser(updated);
-                _authService.setCurrentUser(updated);
-                if (mounted) setState(() {});
-                if (ctx.mounted) Navigator.pop(ctx);
-              } catch (error) {
-                if (!mounted) return;
-                ScaffoldMessenger.of(context).showSnackBar(
-                  SnackBar(content: Text('Could not update profile: $error')),
-                );
-              }
-            },
-            child: const Text('Save'),
-          ),
-        ],
-      ),
-    );
-  }
 }

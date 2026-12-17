@@ -50,8 +50,7 @@ service cloud.firestore {
     // Course catalogue metadata is public to signed-in app users. Premium
     // lesson and document records require a current subscription or admin role.
     match /courses/{courseId} {
-      allow read: if true;
-      allow write: if isAdmin();
+      allow read, write: if false;
     }
 
     match /videos/{videoId} {
@@ -60,13 +59,11 @@ service cloud.firestore {
     }
 
     match /books/{bookId} {
-      allow read: if canReadPremiumContent();
-      allow write: if isAdmin();
+      allow read, write: if false;
     }
 
     match /past_papers/{paperId} {
-      allow read: if canReadPremiumContent();
-      allow write: if isAdmin();
+      allow read, write: if false;
     }
 
     match /app_settings/{settingsId} {
@@ -87,7 +84,8 @@ service cloud.firestore {
         && (resource.data.userId == request.auth.uid || isAdmin());
       allow create: if signedIn()
         && request.resource.data.userId == request.auth.uid
-        && request.resource.data.status == 'pending';
+        && request.resource.data.status == 'pending'
+        && !hasActiveSubscription();
       allow update, delete: if isAdmin();
     }
   }
