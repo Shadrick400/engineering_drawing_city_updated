@@ -489,6 +489,38 @@ class _HomeScreenState extends State<HomeScreen> {
       stream: _firestoreService.getVideos(),
       builder: (context, snapshot) {
         final videos = snapshot.data ?? _firestoreService.getVideosSync();
+        final currentUser = _authService.currentUser;
+        final canViewVideos = _authService.isAdmin ||
+            (currentUser != null &&
+                _firestoreService.hasActiveSubscription(currentUser.uid));
+        if (!canViewVideos) {
+          return Card(
+            child: Padding(
+              padding: const EdgeInsets.all(20),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text('Engineering Drawing Videos',
+                      style: TextStyle(fontWeight: FontWeight.bold, color: AppTheme.darkNavy)),
+                  const SizedBox(height: 8),
+                  const Text('AutoCAD Videos',
+                      style: TextStyle(fontWeight: FontWeight.bold, color: AppTheme.darkNavy)),
+                  const SizedBox(height: 12),
+                  const Text('Subscribe to unlock both video sections.',
+                      style: TextStyle(color: AppTheme.textMuted)),
+                  const SizedBox(height: 12),
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: ElevatedButton(
+                      onPressed: () => Navigator.pushNamed(context, '/profile'),
+                      child: const Text('View Subscription'),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          );
+        }
         Widget category(String title, String key, IconData icon) {
           final items = videos.where((video) {
             final value = video.category.toLowerCase();
