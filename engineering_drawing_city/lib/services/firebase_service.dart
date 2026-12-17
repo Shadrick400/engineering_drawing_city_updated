@@ -1107,9 +1107,7 @@ class FirestoreService {
   }
 
   List<PaymentModel> getAllPaymentsSync() {
-    return _payments.values
-        .where((payment) => payment.userId != 'student_01')
-        .toList()
+    return _payments.values.toList()
       ..sort((a, b) => b.submittedAt.compareTo(a.submittedAt));
   }
 
