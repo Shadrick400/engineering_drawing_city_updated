@@ -1,7 +1,6 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
 
-import 'package:engineering_drawing_city/models/course_model.dart';
 import 'package:engineering_drawing_city/models/video_model.dart';
 import 'package:engineering_drawing_city/services/firebase_service.dart';
 import 'package:engineering_drawing_city/theme/app_theme.dart';
@@ -158,7 +157,7 @@ class _HomeScreenState extends State<HomeScreen> {
                 const SizedBox(height: 28),
                 _buildFeaturedLessonsSection(),
                 const SizedBox(height: 32),
-                _buildCoursesSection(),
+                _buildVideoCategoriesSection(),
                 const SizedBox(height: 32),
                 _buildAITutorCallout(),
               ],
@@ -171,7 +170,7 @@ class _HomeScreenState extends State<HomeScreen> {
 
   Widget _buildHeroBanner() {
     final user = _authService.currentUser;
-    final userId = user?.uid ?? 'student_01';
+    final userId = user?.uid ?? '';
     final isSubscribed = user?.role == 'admin' ||
         _firestoreService.hasActiveSubscription(userId);
     final appSettings = _firestoreService.getAppSettingsSync();
@@ -225,7 +224,7 @@ class _HomeScreenState extends State<HomeScreen> {
                           ),
                           const SizedBox(width: 6),
                           Text(
-                            isSubscribed ? 'FULL PASS ACTIVE' : 'FREE PREVIEW MODE',
+                            isSubscribed ? 'SUBSCRIPTION ACTIVE' : 'SUBSCRIPTION REQUIRED',
                             style: TextStyle(
                               fontSize: 11,
                               fontWeight: FontWeight.bold,
@@ -274,36 +273,7 @@ class _HomeScreenState extends State<HomeScreen> {
                 label: const Text('Continue Learning', style: TextStyle(fontWeight: FontWeight.bold)),
                 onPressed: () => Navigator.pushNamed(context, '/courses'),
               ),
-              if (!isSubscribed)
-                OutlinedButton.icon(
-                  style: OutlinedButton.styleFrom(
-                    foregroundColor: AppTheme.accentGold,
-                    side: const BorderSide(color: AppTheme.accentGold),
-                    padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
-                  ),
-                  icon: const Icon(Icons.star, size: 18),
-                  label: const Text('Subscription K50/month'),
-                  onPressed: () => _showSubscriptionModal(context),
-                )
-              else
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-                  decoration: BoxDecoration(
-                    color: Colors.white.withOpacity(0.1),
-                    borderRadius: BorderRadius.circular(10),
-                  ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      const Icon(Icons.event_available, color: Colors.white70, size: 16),
-                      const SizedBox(width: 8),
-                      Text(
-                        'Pass valid for 30 days',
-                        style: TextStyle(color: Colors.white.withOpacity(0.9), fontSize: 12),
-                      ),
-                    ],
-                  ),
-                ),
+
             ],
           ),
         ],
@@ -503,139 +473,73 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
-  Widget _buildCoursesSection() {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-          children: [
-            const Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
+  Widget _buildVideoCategoriesSection() {
+    return StreamBuilder<List<VideoModel>>(
+      stream: _firestoreService.getVideos(),
+      builder: (context, snapshot) {
+        final videos = snapshot.data ?? _firestoreService.getVideosSync();
+        Widget category(String title, String key, IconData icon) {
+          final items = videos.where((video) {
+            final value = video.category.toLowerCase();
+            final isAutoCad = value.contains('autocad') || value.contains('auto cad');
+            return key == 'autocad' ? isAutoCad : !isAutoCad;
+          }).toList()
+            ..sort((a, b) {
+              final titleOrder = a.title.toLowerCase().compareTo(b.title.toLowerCase());
+              if (titleOrder != 0) return titleOrder;
+              return a.description.toLowerCase().compareTo(b.description.toLowerCase());
+            });
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
                 children: [
-                  Text(
-                    'Engineering Drawing Courses',
-                    style: TextStyle(
-                      fontSize: 18,
-                      fontWeight: FontWeight.bold,
-                      color: AppTheme.darkNavy,
-                    ),
-                  ),
-                  Text(
-                    'Structured step-by-step drafting series',
-                    style: TextStyle(fontSize: 12, color: AppTheme.textMuted),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
+                  Icon(icon, color: AppTheme.primaryBlue),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(title, style: const TextStyle(
+                      fontSize: 18, fontWeight: FontWeight.bold, color: AppTheme.darkNavy,
+                    )),
                   ),
                 ],
               ),
-            ),
-            const SizedBox(width: 8),
-            TextButton.icon(
-              icon: const Icon(Icons.arrow_forward, size: 16),
-              label: const Text('Open All'),
-              onPressed: () => Navigator.pushNamed(context, '/courses'),
+              const SizedBox(height: 10),
+              if (items.isEmpty)
+                const Padding(
+                  padding: EdgeInsets.symmetric(vertical: 12),
+                  child: Text('No videos published yet.', style: TextStyle(color: AppTheme.textMuted)),
+                )
+              else
+                ...items.take(3).map((video) => Card(
+                  margin: const EdgeInsets.only(bottom: 10),
+                  child: ListTile(
+                    leading: const Icon(Icons.play_circle_outline, color: AppTheme.primaryBlue),
+                    title: Text(video.title, maxLines: 2, overflow: TextOverflow.ellipsis),
+                    subtitle: Text(video.description, maxLines: 2, overflow: TextOverflow.ellipsis),
+                    onTap: () => Navigator.pushNamed(context, '/video-player', arguments: video),
+                  ),
+                )),
+            ],
+          );
+        }
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            category('Engineering Drawing Videos', 'drawing', Icons.architecture),
+            const SizedBox(height: 22),
+            category('AutoCAD Videos', 'autocad', Icons.computer),
+            const SizedBox(height: 8),
+            Align(
+              alignment: Alignment.centerRight,
+              child: TextButton.icon(
+                icon: const Icon(Icons.arrow_forward, size: 16),
+                label: const Text('Open Video Library'),
+                onPressed: () => Navigator.pushNamed(context, '/courses'),
+              ),
             ),
           ],
-        ),
-        const SizedBox(height: 14),
-        StreamBuilder<List<CourseModel>>(
-          stream: _firestoreService.getCourses(),
-          builder: (context, snapshot) {
-            final courses = snapshot.data ?? _firestoreService.getCoursesSync();
-
-            return ListView.separated(
-              shrinkWrap: true,
-              physics: const NeverScrollableScrollPhysics(),
-              itemCount: courses.length,
-              separatorBuilder: (context, i) => const SizedBox(height: 12),
-              itemBuilder: (context, index) {
-                final course = courses[index];
-                final videos = _firestoreService.getVideosByCourseSync(course.id);
-
-                return Card(
-                  elevation: 1.5,
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-                  child: InkWell(
-                    borderRadius: BorderRadius.circular(14),
-                    onTap: () {
-                      Navigator.pushNamed(context, '/courses');
-                    },
-                    child: Padding(
-                      padding: const EdgeInsets.all(16.0),
-                      child: Row(
-                        children: [
-                          Container(
-                            width: 52,
-                            height: 52,
-                            decoration: BoxDecoration(
-                              color: AppTheme.accentCyanLight,
-                              borderRadius: BorderRadius.circular(12),
-                            ),
-                            child: Center(
-                              child: Text(
-                                '#0${course.order}',
-                                style: const TextStyle(
-                                  color: AppTheme.primaryBlue,
-                                  fontWeight: FontWeight.bold,
-                                  fontSize: 15,
-                                ),
-                              ),
-                            ),
-                          ),
-                          const SizedBox(width: 16),
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  course.title,
-                                  style: const TextStyle(
-                                    fontSize: 15,
-                                    fontWeight: FontWeight.bold,
-                                    color: AppTheme.darkNavy,
-                                  ),
-                                ),
-                                const SizedBox(height: 4),
-                                Text(
-                                  course.description,
-                                  maxLines: 2,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: const TextStyle(
-                                    fontSize: 12,
-                                    color: AppTheme.textMuted,
-                                  ),
-                                ),
-                                const SizedBox(height: 8),
-                                Row(
-                                  children: [
-                                    const Icon(Icons.ondemand_video, size: 14, color: AppTheme.primaryBlue),
-                                    const SizedBox(width: 4),
-                                    Text(
-                                      '${videos.length} Video Lessons',
-                                      style: const TextStyle(
-                                        fontSize: 11,
-                                        fontWeight: FontWeight.w600,
-                                        color: AppTheme.primaryBlue,
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ],
-                            ),
-                          ),
-                          const Icon(Icons.chevron_right, color: Colors.grey),
-                        ],
-                      ),
-                    ),
-                  ),
-                );
-              },
-            );
-          },
-        ),
-      ],
+        );
+      },
     );
   }
 
