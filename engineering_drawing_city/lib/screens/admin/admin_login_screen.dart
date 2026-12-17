@@ -596,34 +596,63 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen>
     ),
   );
 
-  Widget _payments() => StreamBuilder<List<PaymentModel>>(
-    stream: _db.getAllPayments(),
-    builder: (context, snapshot) {
-      final payments = snapshot.data ?? const <PaymentModel>[];
-      return _page(Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        _heading('Mobile-money payments', 'Airtel Money and MTN MoMo requests. Successful status is set only after provider verification.'),
-        if (snapshot.hasError) const Text('Could not load payment records.'),
-        if (payments.isEmpty) const Card(child: Padding(padding: EdgeInsets.all(28), child: Center(child: Text('No mobile-money payment records found.'))))
-        else ...payments.map((p) {
-          final status = p.status.toLowerCase();
-          final color = status == 'approved' || status == 'successful' ? AppTheme.successGreen
-            : (status == 'rejected' || status == 'failed' ? AppTheme.errorRed : Colors.orange);
-          final provider = (p.provider ?? '').toUpperCase();
-          final providerColor = provider == 'AIRTEL' ? const Color(0xFFE60000)
-            : (provider == 'MTN' ? const Color(0xFFFFCC00) : AppTheme.primaryBlue);
-          return Card(margin: const EdgeInsets.only(bottom: 10), child: ListTile(
-            leading: Icon(Icons.account_balance_wallet_outlined, color: providerColor),
-            title: Text((provider.isEmpty ? 'Mobile money' : provider) + ' • K' + p.amount.toStringAsFixed(2),
-              style: const TextStyle(fontWeight: FontWeight.bold)),
-            subtitle: Text('Student ID: ' + p.userId + '\nReference: ' + p.paymentReference +
-              (p.phoneLast4 == null ? '' : '\nPhone ending: ' + p.phoneLast4!) +
-              '\nSubmitted: ' + p.submittedAt.toLocal().toString().substring(0, 16) +
-              '\nProvider status: ' + (p.providerStatus ?? p.status)),
-            isThreeLine: true,
-            trailing: _chip(status.toUpperCase(), color),
-          ));
-        }),
-      ]));
+  Widget _payments() => StreamBuilder<List<UserModel>>(
+    stream: _db.getAllUsers(),
+    builder: (context, userSnapshot) {
+      final users = {
+        for (final user in userSnapshot.data ?? const <UserModel>[]) user.uid: user,
+      };
+      return StreamBuilder<List<PaymentModel>>(
+        stream: _db.getAllPayments(),
+        builder: (context, snapshot) {
+          final payments = snapshot.data ?? const <PaymentModel>[];
+          return _page(Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            _heading('Mobile-money payments', 'Airtel Money and MTN MoMo requests. Successful status is set only after provider verification.'),
+            if (snapshot.hasError) const Text('Could not load payment records.'),
+            if (payments.isEmpty)
+              const Card(child: Padding(
+                padding: EdgeInsets.all(28),
+                child: Center(child: Text('No mobile-money payment records found.')),
+              ))
+            else
+              ...payments.map((p) {
+                final status = p.status.toLowerCase();
+                final color = status == 'approved' || status == 'successful'
+                    ? AppTheme.successGreen
+                    : (status == 'rejected' || status == 'failed' ? AppTheme.errorRed : Colors.orange);
+                final provider = (p.provider ?? '').toUpperCase();
+                final providerColor = provider == 'AIRTEL'
+                    ? const Color(0xFFE60000)
+                    : (provider == 'MTN' ? const Color(0xFFFFCC00) : AppTheme.primaryBlue);
+                final student = users[p.userId];
+                final studentName = student?.name.isNotEmpty == true ? student!.name : p.userId;
+                final studentEmail = student?.email ?? '';
+                return Card(
+                  margin: const EdgeInsets.only(bottom: 10),
+                  child: ListTile(
+                    leading: Icon(Icons.account_balance_wallet_outlined, color: providerColor),
+                    title: Text(
+                      studentName + ' • ' + (provider.isEmpty ? 'Mobile money' : provider) +
+                          ' • K' + p.amount.toStringAsFixed(2),
+                      style: const TextStyle(fontWeight: FontWeight.bold),
+                    ),
+                    subtitle: Text(
+                      (studentEmail.isEmpty ? '' : studentEmail + '\\n') +
+                      'Student ID: ' + p.userId +
+                      '\\nReference: ' + p.paymentReference +
+                      (p.providerReference == null ? '' : '\\nProvider reference: ' + p.providerReference!) +
+                      (p.phoneLast4 == null ? '' : '\\nPhone ending: ' + p.phoneLast4!) +
+                      '\\nSubmitted: ' + p.submittedAt.toLocal().toString().substring(0, 16) +
+                      '\\nProvider status: ' + (p.providerStatus ?? p.status),
+                    ),
+                    isThreeLine: true,
+                    trailing: _chip(status.toUpperCase(), color),
+                  ),
+                );
+              }),
+          ]));
+        },
+      );
     },
   );
 
