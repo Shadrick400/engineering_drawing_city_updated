@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import worker, { normalizePhone, normalizeStatus } from "../src/index.js";
+import worker, { normalizePhone, normalizeStatus, isSubscriptionActive } from "../src/index.js";
 
 test("normalizes a Zambian local mobile number", () => {
   assert.equal(normalizePhone("0971234567"), "260971234567");
@@ -88,4 +88,33 @@ test("payment status endpoint is also disabled by default", async () => {
     body: JSON.stringify({ paymentId: "test" }),
   }), {});
   assert.equal(response.status, 503);
+});
+
+test("keeps a paid subscription active until its expiry timestamp", () => {
+  const now = Date.parse("2026-12-17T10:00:00.000Z");
+  const active = {
+    fields: {
+      status: { stringValue: "active" },
+      expiryDate: { timestampValue: "2026-12-18T10:00:00.000Z" },
+    },
+  };
+  assert.equal(isSubscriptionActive(active, now), true);
+  assert.equal(isSubscriptionActive(active, Date.parse("2026-12-18T10:00:00.000Z")), false);
+});
+
+test("does not block payment when subscription is missing, expired or inactive", () => {
+  const now = Date.parse("2026-12-17T10:00:00.000Z");
+  assert.equal(isSubscriptionActive(null, now), false);
+  assert.equal(isSubscriptionActive({
+    fields: {
+      status: { stringValue: "active" },
+      expiryDate: { timestampValue: "2026-12-16T10:00:00.000Z" },
+    },
+  }, now), false);
+  assert.equal(isSubscriptionActive({
+    fields: {
+      status: { stringValue: "expired" },
+      expiryDate: { timestampValue: "2026-12-18T10:00:00.000Z" },
+    },
+  }, now), false);
 });
