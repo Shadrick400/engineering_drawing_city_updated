@@ -28,6 +28,7 @@ void main() {
       expect(payment.providerStatus, 'successful');
       expect(payment.paymentMethod, 'mobile_money_push');
       expect(payment.status, 'approved');
+      expect(payment.isProviderVerified, isTrue);
       expect(payment.amount, 50.0);
       expect(payment.submittedAt.isAtSameMomentAs(submittedAt), isTrue);
     });
@@ -45,6 +46,7 @@ void main() {
       expect(payment.providerReference, isNull);
       expect(payment.providerStatus, isNull);
       expect(payment.status, 'pending');
+      expect(payment.isProviderVerified, isFalse);
       expect(payment.submittedAt, submittedAt);
     });
 
