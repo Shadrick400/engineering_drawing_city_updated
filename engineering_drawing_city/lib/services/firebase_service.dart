@@ -639,29 +639,7 @@ class FirestoreService {
       _videosController.add(getVideosSync());
     }, onError: (_) => _stopPremiumContentListeners());
 
-    _booksContentSubscription = _db.collection('books').snapshots().listen((snapshot) {
-      final ids = snapshot.docs.map((doc) => doc.id).toSet();
-      _books.removeWhere((id, _) => _remoteBookIds.contains(id) && !ids.contains(id));
-      _remoteBookIds
-        ..clear()
-        ..addAll(ids);
-      for (final doc in snapshot.docs) {
-        _books[doc.id] = BookModel.fromMap(doc.id, doc.data());
-      }
-      _booksController.add(getBooksSync());
-    }, onError: (_) => _stopPremiumContentListeners());
 
-    _pastPapersContentSubscription = _db.collection('past_papers').snapshots().listen((snapshot) {
-      final ids = snapshot.docs.map((doc) => doc.id).toSet();
-      _pastPapers.removeWhere((id, _) => _remotePastPaperIds.contains(id) && !ids.contains(id));
-      _remotePastPaperIds
-        ..clear()
-        ..addAll(ids);
-      for (final doc in snapshot.docs) {
-        _pastPapers[doc.id] = PastPaperModel.fromMap(doc.id, doc.data());
-      }
-      _pastPapersController.add(getPastPapersSync());
-    }, onError: (_) => _stopPremiumContentListeners());
   }
 
   void _stopPremiumContentListeners() {
