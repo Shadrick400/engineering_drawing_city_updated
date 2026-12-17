@@ -140,8 +140,8 @@ class _HomeScreenState extends State<HomeScreen> {
             label: 'Home',
           ),
           NavigationDestination(
-            icon: Icon(Icons.menu_book_outlined),
-            selectedIcon: Icon(Icons.menu_book, color: AppTheme.primaryBlue),
+            icon: Icon(Icons.video_library_outlined),
+            selectedIcon: Icon(Icons.video_library, color: AppTheme.primaryBlue),
             label: 'Courses',
           ),
           NavigationDestination(
