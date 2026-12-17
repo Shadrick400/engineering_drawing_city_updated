@@ -649,47 +649,6 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
-  void _showSubscriptionModal(BuildContext context) {
-    showDialog<void>(
-      context: context,
-      builder: (dialogContext) => AlertDialog(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-        title: const Row(
-          children: [
-            Icon(Icons.workspace_premium, color: AppTheme.accentGold, size: 26),
-            SizedBox(width: 10),
-            Expanded(child: Text('Monthly Student Subscription')),
-          ],
-        ),
-        content: const Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              'K50 per month',
-              style: TextStyle(
-                fontSize: 25,
-                fontWeight: FontWeight.bold,
-                color: AppTheme.primaryBlue,
-              ),
-            ),
-            SizedBox(height: 12),
-            Text(
-              'Secure mobile money payments are being configured. '
-              'Payment collection is not available yet. You will be notified '
-              'when the payment option is ready.',
-            ),
-          ],
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(dialogContext),
-            child: const Text('Close'),
-          ),
-        ],
-      ),
-    );
-  }
 
 }
 
