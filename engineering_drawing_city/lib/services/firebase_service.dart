@@ -535,6 +535,7 @@ class FirestoreService {
   StreamSubscription<QuerySnapshot<Map<String, dynamic>>>? _pastPapersContentSubscription;
   StreamSubscription<DocumentSnapshot<Map<String, dynamic>>>? _appSettingsSubscription;
   String? _premiumContentUserId;
+  Timer? _subscriptionExpiryTimer;
   bool _legacySubscriptionMigrationStarted = false;
   final Map<String, UserModel> _users = {};
   final Set<String> _remoteCourseIds = {};
@@ -589,11 +590,32 @@ class FirestoreService {
   void _refreshPremiumContentAccess(String userId) {
     final user = AuthService().currentUser;
     if (user == null || user.uid != userId) return;
-    if (user.role == 'admin' || hasActiveSubscription(userId)) {
+    if (user.role == 'admin') {
+      _subscriptionExpiryTimer?.cancel();
       _listenToPremiumContent(userId);
+    } else if (hasActiveSubscription(userId)) {
+      _listenToPremiumContent(userId);
+      _scheduleSubscriptionExpiry(userId);
     } else if (_premiumContentUserId == userId) {
       _stopPremiumContentListeners();
     }
+  }
+
+  void _scheduleSubscriptionExpiry(String userId) {
+    _subscriptionExpiryTimer?.cancel();
+    final subscription = _subscriptions[userId];
+    if (subscription == null) return;
+    final remaining = subscription.expiryDate.difference(DateTime.now());
+    if (remaining <= Duration.zero) {
+      _stopPremiumContentListeners();
+      return;
+    }
+    _subscriptionExpiryTimer = Timer(remaining, () {
+      if (AuthService().currentUser?.uid == userId &&
+          !hasActiveSubscription(userId)) {
+        _stopPremiumContentListeners();
+      }
+    });
   }
 
   void _listenToPremiumContent(String userId) {
@@ -643,6 +665,8 @@ class FirestoreService {
   }
 
   void _stopPremiumContentListeners() {
+    _subscriptionExpiryTimer?.cancel();
+    _subscriptionExpiryTimer = null;
     _videosContentSubscription?.cancel();
     _booksContentSubscription?.cancel();
     _pastPapersContentSubscription?.cancel();
@@ -760,7 +784,7 @@ class FirestoreService {
   }
 
   Stream<List<VideoModel>> getVideos() {
-    final list = _videos.values.toList()..sort((a, b) => a.order.compareTo(b.order));
+    final list = getVideosSync();
     return _videosController.stream.asBroadcastStream(
       onListen: (sub) {
         _videosController.add(list);
@@ -769,26 +793,38 @@ class FirestoreService {
   }
 
   List<VideoModel> getVideosSync() {
-    return _videos.values.toList()..sort((a, b) => a.order.compareTo(b.order));
+    final user = AuthService().currentUser;
+    if (user == null ||
+        (user.role != 'admin' && !hasActiveSubscription(user.uid))) {
+      return [];
+    }
+    return _videos.values.toList()
+      ..sort((a, b) {
+        final titleOrder = a.title.toLowerCase().compareTo(b.title.toLowerCase());
+        if (titleOrder != 0) return titleOrder;
+        return a.description.toLowerCase().compareTo(b.description.toLowerCase());
+      });
   }
 
   Stream<List<VideoModel>> getVideosByCourse(String courseId) {
-    final list = _videos.values
+    final list = getVideosSync()
         .where((v) => v.courseId == courseId)
-        .toList()
-      ..sort((a, b) => a.order.compareTo(b.order));
+        .toList();
     return Stream.value(list);
   }
 
   List<VideoModel> getVideosByCourseSync(String courseId) {
-    return _videos.values
+    return getVideosSync()
         .where((v) => v.courseId == courseId)
-        .toList()
-      ..sort((a, b) => a.order.compareTo(b.order));
+        .toList();
   }
 
   Future<VideoModel?> getVideo(String videoId) async {
-    return _videos[videoId];
+    final videos = getVideosSync();
+    for (final video in videos) {
+      if (video.id == videoId) return video;
+    }
+    return null;
   }
 
   Future<void> updateVideo(VideoModel video) async {
