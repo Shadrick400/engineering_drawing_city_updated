@@ -381,7 +381,7 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen> {
                     borderRadius: BorderRadius.circular(8),
                   ),
                   child: Text(
-                    'VIDEO #${_currentVideo.order}',
+                    'VIDEO LESSON',
                     style: const TextStyle(
                       color: AppTheme.primaryBlue,
                       fontWeight: FontWeight.bold,
