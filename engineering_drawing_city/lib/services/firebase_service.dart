@@ -5,9 +5,6 @@ import 'package:flutter/foundation.dart';
 import 'package:google_sign_in/google_sign_in.dart';
 
 import 'package:engineering_drawing_city/models/app_settings_model.dart';
-import 'package:engineering_drawing_city/models/book_model.dart';
-import 'package:engineering_drawing_city/models/course_model.dart';
-import 'package:engineering_drawing_city/models/past_paper_model.dart';
 import 'package:engineering_drawing_city/models/payment_model.dart';
 import 'package:engineering_drawing_city/models/subscription_model.dart';
 import 'package:engineering_drawing_city/models/user_model.dart';
@@ -517,63 +514,30 @@ class FirestoreService {
   factory FirestoreService() => _instance;
   FirestoreService._internal() {
     _initializeSeedData();
-    _listenToFirestoreContent();
   }
 
   final FirebaseFirestore _db = FirebaseFirestore.instance;
 
   // In-memory data store with reactive StreamControllers
-  final Map<String, CourseModel> _courses = {};
   final Map<String, VideoModel> _videos = {};
-  final Map<String, BookModel> _books = {};
-  final Map<String, PastPaperModel> _pastPapers = {};
   final Map<String, SubscriptionModel> _subscriptions = {};
   final Map<String, PaymentModel> _payments = {};
   final Map<String, StreamSubscription<QuerySnapshot<Map<String, dynamic>>>> _subscriptionWatchers = {};
   StreamSubscription<QuerySnapshot<Map<String, dynamic>>>? _videosContentSubscription;
-  StreamSubscription<QuerySnapshot<Map<String, dynamic>>>? _booksContentSubscription;
-  StreamSubscription<QuerySnapshot<Map<String, dynamic>>>? _pastPapersContentSubscription;
   StreamSubscription<DocumentSnapshot<Map<String, dynamic>>>? _appSettingsSubscription;
   String? _premiumContentUserId;
   Timer? _subscriptionExpiryTimer;
   bool _legacySubscriptionMigrationStarted = false;
   final Map<String, UserModel> _users = {};
-  final Set<String> _remoteCourseIds = {};
   final Set<String> _remoteVideoIds = {};
-  final Set<String> _remoteBookIds = {};
-  final Set<String> _remotePastPaperIds = {};
   late AppSettingsModel _appSettings;
 
-  final StreamController<List<CourseModel>> _coursesController =
-      StreamController<List<CourseModel>>.broadcast();
   final StreamController<List<VideoModel>> _videosController =
       StreamController<List<VideoModel>>.broadcast();
-  final StreamController<List<BookModel>> _booksController =
-      StreamController<List<BookModel>>.broadcast();
-  final StreamController<List<PastPaperModel>> _pastPapersController =
-      StreamController<List<PastPaperModel>>.broadcast();
   final StreamController<List<SubscriptionModel>> _subscriptionsController =
       StreamController<List<SubscriptionModel>>.broadcast();
   final StreamController<List<PaymentModel>> _paymentsController =
       StreamController<List<PaymentModel>>.broadcast();
-
-  void _listenToFirestoreContent() {
-    // Course metadata and basic settings are available after sign-in.
-    // Premium lesson and document records are attached only after the current
-    // user is confirmed as an administrator or an active subscriber.
-    _db.collection('courses').snapshots().listen((snapshot) {
-      final ids = snapshot.docs.map((doc) => doc.id).toSet();
-      _courses.removeWhere((id, _) => _remoteCourseIds.contains(id) && !ids.contains(id));
-      _remoteCourseIds
-        ..clear()
-        ..addAll(ids);
-      for (final doc in snapshot.docs) {
-        _courses[doc.id] = CourseModel.fromMap(doc.id, doc.data());
-      }
-      _coursesController.add(getCoursesSync());
-    }, onError: (_) {});
-
-  }
 
   void _listenToAppSettings() {
     if (_appSettingsSubscription != null) return;
@@ -646,22 +610,12 @@ class FirestoreService {
     _subscriptionExpiryTimer?.cancel();
     _subscriptionExpiryTimer = null;
     _videosContentSubscription?.cancel();
-    _booksContentSubscription?.cancel();
-    _pastPapersContentSubscription?.cancel();
     _videosContentSubscription = null;
-    _booksContentSubscription = null;
-    _pastPapersContentSubscription = null;
     _premiumContentUserId = null;
 
     _videos.removeWhere((id, _) => _remoteVideoIds.contains(id));
-    _books.removeWhere((id, _) => _remoteBookIds.contains(id));
-    _pastPapers.removeWhere((id, _) => _remotePastPaperIds.contains(id));
     _remoteVideoIds.clear();
-    _remoteBookIds.clear();
-    _remotePastPaperIds.clear();
     _videosController.add(getVideosSync());
-    _booksController.add(getBooksSync());
-    _pastPapersController.add(getPastPapersSync());
   }
 
   void clearPremiumContentForSignOut(String? userId) {
@@ -708,50 +662,6 @@ class FirestoreService {
       return Stream.value(user);
     }
     return Stream.value(null);
-  }
-
-  // ================= COURSES =================
-  Future<void> saveCourse(CourseModel course) async {
-    _courses[course.id] = course;
-    _coursesController.add(_courses.values.toList()..sort((a, b) => a.order.compareTo(b.order)));
-    try {
-      await _db.collection('courses').doc(course.id).set(course.toMap());
-    } catch (_) {}
-  }
-
-  Stream<List<CourseModel>> getCourses() {
-    final list = _courses.values.toList()..sort((a, b) => a.order.compareTo(b.order));
-    return _coursesController.stream.transform(
-      StreamTransformer<List<CourseModel>, List<CourseModel>>.fromHandlers(
-        handleData: (data, sink) => sink.add(data),
-      ),
-    ).asBroadcastStream(
-      onListen: (subscription) {
-        _coursesController.add(list);
-      },
-    );
-  }
-
-  List<CourseModel> getCoursesSync() {
-    return _courses.values.toList()..sort((a, b) => a.order.compareTo(b.order));
-  }
-
-  Future<CourseModel?> getCourse(String courseId) async {
-    return _courses[courseId];
-  }
-
-  Future<void> updateCourse(CourseModel course) async {
-    await _db.collection('courses').doc(course.id).set(course.toMap());
-    _courses[course.id] = course;
-    _coursesController.add(_courses.values.toList()..sort((a, b) => a.order.compareTo(b.order)));
-  }
-
-  Future<void> deleteCourse(String courseId) async {
-    _courses.remove(courseId);
-    _coursesController.add(_courses.values.toList()..sort((a, b) => a.order.compareTo(b.order)));
-    try {
-      await _db.collection('courses').doc(courseId).delete();
-    } catch (_) {}
   }
 
   // ================= VIDEOS =================
@@ -818,94 +728,6 @@ class FirestoreService {
     _videosController.add(_videos.values.toList()..sort((a, b) => a.order.compareTo(b.order)));
     try {
       await _db.collection('videos').doc(videoId).delete();
-    } catch (_) {}
-  }
-
-  // ================= BOOKS =================
-  Future<void> saveBook(BookModel book) async {
-    await _db.collection('books').doc(book.id).set(book.toMap());
-    _books[book.id] = book;
-    _booksController.add(_books.values.toList());
-  }
-
-  Stream<List<BookModel>> getBooks() {
-    final list = _books.values.toList();
-    return _booksController.stream.asBroadcastStream(
-      onListen: (sub) {
-        _booksController.add(list);
-      },
-    );
-  }
-
-  List<BookModel> getBooksSync() {
-    return _books.values.toList();
-  }
-
-  List<BookModel> getBooksByCourseSync(String courseId) {
-    return _books.values.where((b) => b.courseId == courseId).toList();
-  }
-
-  Future<void> updateBook(BookModel book) async {
-    _books[book.id] = book;
-    _booksController.add(_books.values.toList());
-    try {
-      await _db.collection('books').doc(book.id).update(book.toMap());
-    } catch (_) {}
-  }
-
-  Future<void> deleteBook(String bookId) async {
-    _books.remove(bookId);
-    _booksController.add(_books.values.toList());
-    try {
-      await _db.collection('books').doc(bookId).delete();
-    } catch (_) {}
-  }
-
-  // ================= PAST PAPERS =================
-  Future<void> savePastPaper(PastPaperModel paper) async {
-    await _db.collection('past_papers').doc(paper.id).set(paper.toMap());
-    _pastPapers[paper.id] = paper;
-    _pastPapersController.add(_pastPapers.values.toList());
-  }
-
-  Stream<List<PastPaperModel>> getPastPapers() {
-    final list = _pastPapers.values.toList();
-    return _pastPapersController.stream.asBroadcastStream(
-      onListen: (sub) {
-        _pastPapersController.add(list);
-      },
-    );
-  }
-
-  List<PastPaperModel> getPastPapersSync() {
-    return _pastPapers.values.toList();
-  }
-
-  List<PastPaperModel> getPastPapersByYearAndType(String year, String type) {
-    return _pastPapers.values
-        .where((pp) => pp.year == year && pp.type == type)
-        .toList();
-  }
-
-  List<String> getAvailablePastPaperYears() {
-    final years = _pastPapers.values.map((pp) => pp.year).toSet().toList();
-    years.sort((a, b) => b.compareTo(a)); // newest first
-    return years;
-  }
-
-  Future<void> updatePastPaper(PastPaperModel paper) async {
-    _pastPapers[paper.id] = paper;
-    _pastPapersController.add(_pastPapers.values.toList());
-    try {
-      await _db.collection('past_papers').doc(paper.id).update(paper.toMap());
-    } catch (_) {}
-  }
-
-  Future<void> deletePastPaper(String paperId) async {
-    _pastPapers.remove(paperId);
-    _pastPapersController.add(_pastPapers.values.toList());
-    try {
-      await _db.collection('past_papers').doc(paperId).delete();
     } catch (_) {}
   }
 
