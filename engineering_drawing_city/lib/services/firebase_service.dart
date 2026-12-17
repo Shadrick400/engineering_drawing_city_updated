@@ -442,44 +442,50 @@ Future<void> sendPasswordResetEmail(String email) async {
 }
         
 
-  /// Reactivate / Activate a suspended account (admin action)
+  /// Reactivate a real Firestore account (admin action).
   Future<void> reactivateAccount(String uid) async {
-    final user = _usersDb[uid];
-    if (user != null) {
-      final reactivated = user.copyWith(
-        isSuspended: false,
-        clearSuspensionReason: true,
-        updatedAt: DateTime.now(),
-      );
-      _usersDb[uid] = reactivated;
-      _usersDb[reactivated.email.toLowerCase()] = reactivated;
-      if (_currentUser?.uid == uid) {
-        _currentUser = reactivated;
-      }
-      _userStreamController.add(_currentUser);
+    final reference = FirebaseFirestore.instance.collection('users').doc(uid);
+    final document = await reference.get();
+    if (!document.exists || document.data() == null) {
+      throw Exception('Student account not found.');
     }
+    final user = UserModel.fromMap(uid, document.data()!);
+    final reactivated = user.copyWith(
+      isSuspended: false,
+      clearSuspensionReason: true,
+      updatedAt: DateTime.now(),
+    );
+    await reference.set(reactivated.toMap());
+    _usersDb[uid] = reactivated;
+    _usersDb[reactivated.email.toLowerCase()] = reactivated;
+    if (_currentUser?.uid == uid) _currentUser = reactivated;
+    _userStreamController.add(_currentUser);
   }
 
-  /// Activate suspended user (alias for reactivateAccount)
+  /// Activate suspended user (alias for reactivateAccount).
   Future<void> activateUser(String uid) => reactivateAccount(uid);
 
-  /// Suspend a user account for Terms & Conditions breach (admin action)
+  /// Persist suspension state and reason to the real student profile.
   Future<void> suspendUser(String uid, {required String reason}) async {
-    final user = _usersDb[uid];
-    if (user != null) {
-      final suspended = user.copyWith(
-        isSuspended: true,
-        suspensionReason: reason,
-        suspendedAt: DateTime.now(),
-        updatedAt: DateTime.now(),
-      );
-      _usersDb[uid] = suspended;
-      _usersDb[suspended.email.toLowerCase()] = suspended;
-      if (_currentUser?.uid == uid) {
-        _currentUser = suspended;
-      }
-      _userStreamController.add(_currentUser);
+    final cleanReason = reason.trim();
+    if (cleanReason.isEmpty) throw Exception('A suspension reason is required.');
+    final reference = FirebaseFirestore.instance.collection('users').doc(uid);
+    final document = await reference.get();
+    if (!document.exists || document.data() == null) {
+      throw Exception('Student account not found.');
     }
+    final user = UserModel.fromMap(uid, document.data()!);
+    final suspended = user.copyWith(
+      isSuspended: true,
+      suspensionReason: cleanReason,
+      suspendedAt: DateTime.now(),
+      updatedAt: DateTime.now(),
+    );
+    await reference.set(suspended.toMap());
+    _usersDb[uid] = suspended;
+    _usersDb[suspended.email.toLowerCase()] = suspended;
+    if (_currentUser?.uid == uid) _currentUser = suspended;
+    _userStreamController.add(_currentUser);
   }
 
   Future<void> signOut() async {
@@ -647,10 +653,22 @@ class FirestoreService {
 
   // ================= USERS =================
   Future<void> saveUser(UserModel user) async {
-    // Persist first so the UI never reports a successful profile update
-    // when Firestore rejected the write.
     await _db.collection('users').doc(user.uid).set(user.toMap());
     _users[user.uid] = user;
+  }
+
+  /// Live student directory. Firestore rules restrict this collection query to admins.
+  Stream<List<UserModel>> getAllUsers() {
+    return _db.collection('users').snapshots().map((snapshot) {
+      final users = snapshot.docs
+          .map((doc) => UserModel.fromMap(doc.id, doc.data()))
+          .toList()
+        ..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
+      _users
+        ..clear()
+        ..addEntries(users.map((user) => MapEntry(user.uid, user)));
+      return users;
+    });
   }
 
   Stream<UserModel?> getUser(String uid) {
@@ -967,6 +985,16 @@ class FirestoreService {
 
   AppSettingsModel getAppSettingsSync() {
     return _appSettings;
+  }
+
+  /// Live app settings for the administrator console.
+  Stream<AppSettingsModel> watchAppSettings() {
+    return _db.collection('app_settings').doc('current').snapshots().map((document) {
+      if (document.exists && document.data() != null) {
+        _appSettings = AppSettingsModel.fromMap(document.data()!);
+      }
+      return _appSettings;
+    });
   }
 
   Future<void> updateAppSettings(AppSettingsModel settings) async {
