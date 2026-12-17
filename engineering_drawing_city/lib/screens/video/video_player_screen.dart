@@ -2,19 +2,16 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:youtube_player_flutter/youtube_player_flutter.dart';
 
-import 'package:engineering_drawing_city/models/course_model.dart';
 import 'package:engineering_drawing_city/models/video_model.dart';
 import 'package:engineering_drawing_city/services/firebase_service.dart';
 import 'package:engineering_drawing_city/theme/app_theme.dart';
 
 class VideoPlayerScreen extends StatefulWidget {
   final VideoModel video;
-  final CourseModel? course;
 
   const VideoPlayerScreen({
     super.key,
     required this.video,
-    this.course,
   });
 
   static const String routeName = '/video-player';
@@ -25,7 +22,6 @@ class VideoPlayerScreen extends StatefulWidget {
 
 class _VideoPlayerScreenState extends State<VideoPlayerScreen> {
   late VideoModel _currentVideo;
-  late CourseModel? _currentCourse;
   final FirestoreService _firestoreService = FirestoreService();
   final AuthService _authService = AuthService();
 
@@ -44,11 +40,6 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen> {
       });
     }
     _currentVideo = widget.video;
-    _currentCourse = widget.course ??
-        _firestoreService.getCoursesSync().firstWhere(
-              (c) => c.id == widget.video.courseId,
-              orElse: () => _firestoreService.getCoursesSync().first,
-            );
     _youtubeController = YoutubePlayerController(
       initialVideoId: _currentVideo.youtubeVideoId,
       flags: const YoutubePlayerFlags(
@@ -74,14 +65,26 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen> {
     _youtubeController.load(newVideo.youtubeVideoId);
   }
 
+  List<VideoModel> get _categoryPlaylist {
+    final category = _currentVideo.category.trim().toLowerCase();
+    return _firestoreService.getVideosSync()
+        .where((video) => video.category.trim().toLowerCase() == category)
+        .toList()
+      ..sort((a, b) {
+        final titleOrder = a.title.toLowerCase().compareTo(b.title.toLowerCase());
+        if (titleOrder != 0) return titleOrder;
+        return a.description.toLowerCase().compareTo(b.description.toLowerCase());
+      });
+  }
+
   void _navigateToPrevious() {
-    final playlist = _firestoreService.getVideosByCourseSync(_currentVideo.courseId);
+    final playlist = _categoryPlaylist;
     final currentIndex = playlist.indexWhere((v) => v.id == _currentVideo.id);
     if (currentIndex > 0) {
       _switchVideo(playlist[currentIndex - 1]);
     } else {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('This is the first lesson in this module.')),
+        const SnackBar(content: Text('This is the first video in this section.')),
       );
     }
   }
@@ -93,7 +96,7 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen> {
       _switchVideo(playlist[currentIndex + 1]);
     } else {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Congratulations! You completed all lessons in this module.')),
+        const SnackBar(content: Text('You have reached the end of this video section.')),
       );
     }
   }
@@ -123,14 +126,14 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen> {
               overflow: TextOverflow.ellipsis,
             ),
             Text(
-              _currentCourse?.title ?? 'Engineering Drawing Course',
+              _currentVideo.category,
               style: const TextStyle(fontSize: 11, color: AppTheme.accentCyan),
             ),
           ],
         ),
         actions: [
           IconButton(
-            tooltip: 'Course Curriculum',
+            tooltip: 'Video Section Playlist',
             icon: const Icon(Icons.playlist_play),
             onPressed: () => _showPlaylistDrawer(context, playlist),
           ),
@@ -365,7 +368,7 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen> {
                     borderRadius: BorderRadius.circular(8),
                   ),
                   child: Text(
-                    'MODULE #${_currentVideo.order}',
+                    'VIDEO #${_currentVideo.order}',
                     style: const TextStyle(
                       color: AppTheme.primaryBlue,
                       fontWeight: FontWeight.bold,
@@ -376,7 +379,7 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen> {
                 const SizedBox(width: 10),
                 Expanded(
                   child: Text(
-                    _currentCourse?.title ?? '',
+                    _currentVideo.category,
                     style: const TextStyle(
                       color: AppTheme.textMuted,
                       fontSize: 12,
