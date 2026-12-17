@@ -733,15 +733,6 @@ class FirestoreService {
   }
 
   // ================= SUBSCRIPTIONS =================
-  Future<void> saveSubscription(SubscriptionModel subscription) async {
-    await _db
-        .collection('subscriptions')
-        .doc(subscription.userId)
-        .set(subscription.toMap());
-    _subscriptions[subscription.userId] = subscription;
-    _subscriptionsController.add(_subscriptions.values.toList());
-  }
-
   Future<void> _migrateLegacySubscriptionDates() async {
     final snapshot = await _db.collection('subscriptions').get();
     for (final document in snapshot.docs) {
@@ -834,28 +825,6 @@ class FirestoreService {
     return sub != null &&
         sub.status == 'active' &&
         sub.expiryDate.isAfter(DateTime.now());
-  }
-
-  // Activate 30 days subscription for user
-  Future<SubscriptionModel> activateSubscription({
-    required String userId,
-    required String paymentReference,
-    double amount = 50.0,
-    String approvedBy = 'admin',
-  }) async {
-    final sub = SubscriptionModel(
-      id: userId,
-      userId: userId,
-      status: 'active',
-      startDate: DateTime.now(),
-      expiryDate: DateTime.now().add(const Duration(days: 30)),
-      amount: amount,
-      paymentReference: paymentReference,
-      approvedBy: approvedBy,
-      createdAt: DateTime.now(),
-    );
-    await saveSubscription(sub);
-    return sub;
   }
 
 
@@ -972,38 +941,11 @@ class FirestoreService {
     );
   }
 
+  @Deprecated('Payment outcomes are managed by the trusted provider backend.')
   Future<void> rejectPayment(String paymentId, {String rejectedBy = 'admin'}) async {
-    final document = await _db.collection('payments').doc(paymentId).get();
-    if (!document.exists || document.data() == null) {
-      throw Exception('Payment record not found.');
-    }
-
-    final payment = PaymentModel.fromMap(document.id, document.data()!);
-    if (payment.status != 'pending') {
-      throw Exception('This payment has already been reviewed.');
-    }
-
-    final updated = PaymentModel(
-      id: payment.id,
-      userId: payment.userId,
-      amount: payment.amount,
-      paymentReference: payment.paymentReference,
-      proofUrl: payment.proofUrl,
-      status: 'rejected',
-      submittedAt: payment.submittedAt,
-      reviewedAt: DateTime.now(),
-      reviewedBy: rejectedBy,
-      provider: payment.provider,
-      providerReference: payment.providerReference,
-      phoneLast4: payment.phoneLast4,
-      requestId: payment.requestId,
-      providerStatus: payment.providerStatus,
-      paymentMethod: payment.paymentMethod,
+    throw Exception(
+      'Administrators cannot manually reject or alter payment records. Payment status is managed by provider verification.',
     );
-
-    await _db.collection('payments').doc(paymentId).set(updated.toMap());
-    _payments[paymentId] = updated;
-    _paymentsController.add(_payments.values.toList());
   }
 
   // ================= APP SETTINGS =================
