@@ -50,8 +50,7 @@ service cloud.firestore {
     // Course catalogue metadata is public to signed-in app users. Premium
     // lesson and document records require a current subscription or admin role.
     match /courses/{courseId} {
-      allow read: if true;
-      allow write: if isAdmin();
+      allow read, write: if false;
     }
 
     match /videos/{videoId} {
