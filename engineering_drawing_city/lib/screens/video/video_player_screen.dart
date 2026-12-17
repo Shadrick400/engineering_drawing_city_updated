@@ -29,13 +29,25 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen> {
   final Set<String> _completedLessonIds = {};
   late YoutubePlayerController _youtubeController;
   StreamSubscription? _subscriptionUpdates;
+  Timer? _subscriptionExpiryTimer;
 
   @override
   void initState() {
     super.initState();
     final signedInUser = _authService.currentUser;
     if (signedInUser != null && signedInUser.role != 'admin') {
-      _subscriptionUpdates = _firestoreService.getSubscription(signedInUser.uid).listen((_) {
+      _subscriptionUpdates = _firestoreService.getSubscription(signedInUser.uid).listen((subscription) {
+        _subscriptionExpiryTimer?.cancel();
+        if (subscription != null) {
+          final remaining = subscription.expiryDate.difference(DateTime.now());
+          if (remaining > Duration.zero) {
+            _subscriptionExpiryTimer = Timer(remaining, () {
+              if (!mounted) return;
+              _youtubeController.pause();
+              setState(() {});
+            });
+          }
+        }
         if (mounted) setState(() {});
       });
     }
@@ -104,6 +116,7 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen> {
   @override
   void dispose() {
     _subscriptionUpdates?.cancel();
+    _subscriptionExpiryTimer?.cancel();
     _youtubeController.dispose();
     super.dispose();
   }
