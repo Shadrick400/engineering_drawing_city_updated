@@ -86,7 +86,9 @@ service cloud.firestore {
         && request.resource.data.userId == request.auth.uid
         && request.resource.data.status == 'pending'
         && !hasActiveSubscription();
-      allow update, delete: if isAdmin();
+      // Payment status is written only by the trusted payment backend.
+      // Admin clients may inspect records but cannot manually mark them paid.
+      allow update, delete: if false;
     }
   }
 }
