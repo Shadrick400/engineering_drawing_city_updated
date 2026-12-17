@@ -235,7 +235,7 @@ class _HomeScreenState extends State<HomeScreen> {
                           ),
                           const SizedBox(width: 6),
                           Text(
-                            isSubscribed ? 'SUBSCRIPTION ACTIVE' : 'SUBSCRIPTION REQUIRED',
+                            _authService.isAdmin ? 'ADMIN ACCESS' : (isSubscribed ? 'SUBSCRIPTION ACTIVE' : 'SUBSCRIPTION REQUIRED'),
                             style: TextStyle(
                               fontSize: 11,
                               fontWeight: FontWeight.bold,
