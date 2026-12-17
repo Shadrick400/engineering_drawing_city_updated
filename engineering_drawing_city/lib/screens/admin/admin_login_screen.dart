@@ -660,7 +660,7 @@ class _AdminSettingsTabState extends State<_AdminSettingsTab> {
     stream: widget.firestore.watchAppSettings(),
     builder: (context, snapshot) {
       final settings = snapshot.data ?? widget.firestore.getAppSettingsSync();
-      if (!_loaded) {
+      if (!_loaded && snapshot.hasData) {
         _name.text = settings.appName;
         _welcome.text = settings.welcomeMessage;
         _contact.text = settings.contactInformation;
