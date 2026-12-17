@@ -184,6 +184,17 @@ async function providerStatus(env, p) {
   })).body;
   return body?.data?.transaction || body?.transaction || body?.data || body;
 }
+export function isSubscriptionActive(document, now = Date.now()) {
+  const fields = document?.fields || {};
+  const status = fields.status?.stringValue ?? fields.status;
+  const expiryValue = fields.expiryDate?.timestampValue ??
+    fields.expiryDate?.stringValue ?? fields.expiryDate;
+  const expiryTime = typeof expiryValue === "number"
+    ? expiryValue
+    : Date.parse(String(expiryValue || ""));
+  return status === "active" && Number.isFinite(expiryTime) && expiryTime > now;
+}
+
 export function normalizeStatus(value) {
   const s = String(value || "").toUpperCase();
   if (["SUCCESSFUL", "SUCCESS", "COMPLETED", "TS"].includes(s)) return "successful";
@@ -223,6 +234,23 @@ export default {
         const missingSecrets = requiredSecrets.filter(key => !env[key] || String(env[key]).startsWith("SET_"));
         if (!env.FIREBASE_SERVICE_ACCOUNT_JSON || !env.FIREBASE_WEB_API_KEY || missingSecrets.length) {
           return reject("Payment provider configuration is incomplete. No payment request was sent.", 503);
+        }
+        let currentSubscription = null;
+        try {
+          currentSubscription = await firestore(
+            env,
+            "subscriptions/" + encodeURIComponent(uid),
+          );
+        } catch (error) {
+          if (error.status !== 404) throw error;
+        }
+        if (isSubscriptionActive(currentSubscription)) {
+          const expiry = currentSubscription.fields.expiryDate.timestampValue;
+          return reject(
+            "Your subscription is already active until " + expiry +
+              ". New payments are unavailable until it expires.",
+            409,
+          );
         }
         const phone = await savedPhoneForUser(env, uid);
         const requestId = String(data.requestId || "");
