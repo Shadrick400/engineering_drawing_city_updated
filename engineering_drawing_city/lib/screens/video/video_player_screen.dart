@@ -40,7 +40,54 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen> {
 
   String? _normaliseVideoId(String value) {
     final input = value.trim();
-    if (RegExp(r'^[A-Za-z0-9_-]{11}
+    final allowedId = RegExp(r'^[A-Za-z0-9_-]{11}');
+    if (input.length == 11 && allowedId.hasMatch(input)) return input;
+
+    final uri = Uri.tryParse(
+      input.startsWith('http://') || input.startsWith('https://')
+          ? input
+          : 'https://$input',
+    );
+    if (uri == null) return null;
+
+    final host = uri.host.toLowerCase().replaceFirst('www.', '');
+    String? id;
+    if (host == 'youtu.be') {
+      id = uri.pathSegments.isEmpty ? null : uri.pathSegments.first;
+    } else if (host == 'youtube.com' || host == 'm.youtube.com' ||
+        host == 'youtube-nocookie.com') {
+      if (uri.path == '/watch') {
+        id = uri.queryParameters['v'];
+      } else if (uri.pathSegments.length >= 2 &&
+          ['embed', 'shorts', 'live', 'v'].contains(uri.pathSegments.first)) {
+        id = uri.pathSegments[1];
+      }
+    }
+
+    return id != null && id.length == 11 && allowedId.hasMatch(id) ? id : null;
+  }
+
+  YoutubePlayerController _createPlayer(VideoModel video) {
+    final videoId = _normaliseVideoId(video.youtubeVideoId);
+    final controller = YoutubePlayerController(
+      onLoadError: (error) {
+        if (!mounted) return;
+        setState(() => _playerError = error.toString());
+      },
+      params: const YoutubePlayerParams(
+        showControls: true,
+        showFullscreenButton: true,
+        enableCaption: true,
+        playsInline: true,
+        strictRelatedVideos: true,
+        privacyEnhancedMode: true,
+      ),
+    );
+    if (videoId != null) {
+      controller.cueVideoById(videoId: videoId);
+    }
+    return controller;
+  }
 
   void _watchSubscription() {
     final user = _authService.currentUser;
