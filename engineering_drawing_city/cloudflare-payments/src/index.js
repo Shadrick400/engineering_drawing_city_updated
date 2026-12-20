@@ -75,6 +75,18 @@ async function firestore(env, path, method = "GET", body = null) {
 const fsString = value => ({ stringValue: String(value) });
 const fsInt = value => ({ integerValue: String(value) });
 const fsTimestamp = value => ({ timestampValue: new Date(value).toISOString() });
+
+export function addOneCalendarMonth(value) {
+  const date = new Date(value);
+  if (!Number.isFinite(date.getTime())) throw new Error("Invalid subscription start date.");
+  const target = new Date(date.getTime());
+  const originalDay = target.getUTCDate();
+  target.setUTCDate(1);
+  target.setUTCMonth(target.getUTCMonth() + 1);
+  const lastDay = new Date(Date.UTC(target.getUTCFullYear(), target.getUTCMonth() + 1, 0)).getUTCDate();
+  target.setUTCDate(Math.min(originalDay, lastDay));
+  return target;
+}
 function paymentFields(p) {
   return { userId: fsString(p.userId), amount: fsInt(50), paymentReference: fsString(p.provider + " mobile-money push"),
     provider: fsString(p.provider), providerReference: fsString(p.providerReference), phoneLast4: fsString(p.phoneLast4),
@@ -94,7 +106,7 @@ async function saveSubscription(env, uid, paymentId, approvedAt) {
   const now = new Date(approvedAt);
   await upsertDocument(env, "subscriptions", uid, {
     userId: fsString(uid), status: fsString("active"), startDate: fsTimestamp(now),
-    expiryDate: fsTimestamp(new Date(now.getTime() + 30 * 86400000)), amount: fsInt(50),
+    expiryDate: fsTimestamp(addOneCalendarMonth(now)), amount: fsInt(50),
     paymentReference: fsString(paymentId), source: fsString("payment"),
     approvedBy: fsString("verified-provider"), createdAt: fsTimestamp(now),
   });

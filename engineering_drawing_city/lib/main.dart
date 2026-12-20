@@ -118,7 +118,6 @@ class _EngineeringDrawingCityAppState extends State<EngineeringDrawingCityApp>
         AIAssistantScreen.routeName: (context) => const AIAssistantScreen(),
         ProfileScreen.routeName: (context) => const ProfileScreen(),
         SettingsScreen.routeName: (context) => const SettingsScreen(),
-        AdminLoginScreen.routeName: (context) => const AdminLoginScreen(),
         AdminDashboardScreen.routeName: (context) =>
             const AdminDashboardScreen(),
       },
