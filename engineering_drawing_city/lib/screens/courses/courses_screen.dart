@@ -435,11 +435,41 @@ class _SubscriptionRequired extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return const _VideoLibraryMessage(
-      icon: Icons.lock_outline,
-      title: 'Subscription required',
-      message:
-          'Subscribe to access the Engineering Drawing and AutoCAD video library.',
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.all(28),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Icon(
+              Icons.lock_outline,
+              size: 54,
+              color: AppTheme.primaryBlue,
+            ),
+            const SizedBox(height: 14),
+            const Text(
+              'Subscription required',
+              style: TextStyle(
+                fontSize: 18,
+                fontWeight: FontWeight.bold,
+                color: AppTheme.darkNavy,
+              ),
+            ),
+            const SizedBox(height: 8),
+            const Text(
+              'Subscribe to access the Engineering Drawing and AutoCAD video library.',
+              textAlign: TextAlign.center,
+              style: TextStyle(color: AppTheme.textMuted),
+            ),
+            const SizedBox(height: 18),
+            ElevatedButton.icon(
+              onPressed: () => Navigator.pushNamed(context, '/profile'),
+              icon: const Icon(Icons.workspace_premium),
+              label: const Text('View Subscription'),
+            ),
+          ],
+        ),
+      ),
     );
   }
 }
