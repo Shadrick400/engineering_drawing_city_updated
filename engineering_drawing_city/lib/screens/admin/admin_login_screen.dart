@@ -205,7 +205,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen>
   @override
   void initState() {
     super.initState();
-    _tabs = TabController(length: 8, vsync: this);
+    _tabs = TabController(length: 9, vsync: this);
     final user = _auth.currentUser;
     if (user != null && user.role == 'admin') _db.watchSubscription(user.uid);
   }
@@ -241,7 +241,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen>
             onPressed: () async {
               await _auth.signOut();
               if (!mounted) return;
-              Navigator.pushNamedAndRemoveUntil(context, '/admin-login', (route) => false);
+              Navigator.pushNamedAndRemoveUntil(context, '/login', (route) => false);
             },
           ),
         ],
@@ -253,7 +253,8 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen>
           unselectedLabelColor: Colors.white70,
           tabs: const [
             Tab(icon: Icon(Icons.dashboard_outlined), text: 'Overview'),
-            Tab(icon: Icon(Icons.ondemand_video), text: 'Videos'),
+            Tab(icon: Icon(Icons.architecture), text: 'Engineering'),
+            Tab(icon: Icon(Icons.computer), text: 'AutoCAD'),
             Tab(icon: Icon(Icons.people_outline), text: 'Students'),
             Tab(icon: Icon(Icons.check_circle_outline), text: 'Paid'),
             Tab(icon: Icon(Icons.hourglass_empty), text: 'Unpaid'),
@@ -264,8 +265,9 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen>
         ),
       ),
       body: TabBarView(controller: _tabs, children: [
-        _overview(), _videos(), _students(), _paidUsers(), _unpaidUsers(),
-        _subscriptions(), _payments(), _AdminSettingsTab(firestore: _db),
+        _overview(), _videos('Engineering Drawing'), _videos('AutoCAD'),
+        _students(), _paidUsers(), _unpaidUsers(), _subscriptions(), _payments(),
+        _AdminSettingsTab(firestore: _db),
       ]),
     );
   }
@@ -353,27 +355,28 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen>
     ),
   );
 
-  Widget _videos() => StreamBuilder<List<VideoModel>>(
+  Widget _videos(String category) => StreamBuilder<List<VideoModel>>(
     stream: _db.getVideos(),
     builder: (context, snapshot) {
-      final videos = [...?snapshot.data]..sort((a, b) {
-        final cat = a.category.toLowerCase().compareTo(b.category.toLowerCase());
-        if (cat != 0) return cat;
-        final title = a.title.toLowerCase().compareTo(b.title.toLowerCase());
-        return title != 0 ? title : a.description.toLowerCase().compareTo(b.description.toLowerCase());
-      });
+      final videos = (snapshot.data ?? const <VideoModel>[])
+          .where((video) => video.category.toLowerCase() == category.toLowerCase())
+          .toList()
+        ..sort((a, b) {
+          final title = a.title.toLowerCase().compareTo(b.title.toLowerCase());
+          return title != 0 ? title : a.description.toLowerCase().compareTo(b.description.toLowerCase());
+        });
       return _page(Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Row(children: [
-          Expanded(child: _heading('Video library', 'Manage lessons in Engineering Drawing and AutoCAD.')),
+          Expanded(child: _heading('$category videos', 'Manage and arrange lessons in the $category section.')),
           ElevatedButton.icon(onPressed: () => _videoDialog(), icon: const Icon(Icons.add), label: const Text('Add video')),
         ]),
         if (snapshot.hasError) const Text('Could not load videos.'),
         if (videos.isEmpty)
           const Card(child: Padding(padding: EdgeInsets.all(28),
-            child: Center(child: Text('The video library is empty. Add your first real lesson when ready.'))))
+            child: Center(child: Text('No $category videos yet. Add the first lesson when ready.'))))
         else
           ...videos.map((v) => Card(margin: const EdgeInsets.only(bottom: 10), child: ListTile(
-            leading: const Icon(Icons.ondemand_video, color: AppTheme.primaryBlue),
+            leading: SizedBox(width: 72, height: 48, child: Image.network(v.thumbnailUrl, fit: BoxFit.cover, errorBuilder: (_, __, ___) => const ColoredBox(color: AppTheme.darkNavy, child: Icon(Icons.play_circle_fill, color: Colors.white)))),
             title: Text(v.title, style: const TextStyle(fontWeight: FontWeight.w600)),
             subtitle: Text(v.category + ' • ' + (v.isPublished ? 'Published' : 'Draft') + '\n' + v.description,
               maxLines: 3, overflow: TextOverflow.ellipsis),
@@ -650,6 +653,17 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen>
                 ..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
               return _page(Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 _heading('Unpaid students', 'Students without an active provider-verified paid subscription. Grant complimentary access for 30 days at no charge.'),
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: Padding(
+                    padding: const EdgeInsets.only(bottom: 14),
+                    child: ElevatedButton.icon(
+                      onPressed: () => _activateFreeAccessForEveryone(),
+                      icon: const Icon(Icons.card_giftcard),
+                      label: const Text('Give all eligible students 1 month free'),
+                    ),
+                  ),
+                ),
                 if (userSnapshot.hasError || subscriptionSnapshot.hasError || paymentSnapshot.hasError)
                   const Text('Could not load student, subscription or payment records. Check Firebase permissions and connectivity.'),
                 if (unpaid.isEmpty)
@@ -716,6 +730,32 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen>
         approvedBy: admin?.name.isNotEmpty == true ? admin!.name : (admin?.uid ?? 'admin'),
       );
       _message('Free 30-day access activated for ' + (user.name.isEmpty ? user.email : user.name) + '.');
+    } catch (e) {
+      _message('Could not activate free access: ' + e.toString().replaceFirst('Exception: ', ''));
+    }
+  }
+
+  Future<void> _activateFreeAccessForEveryone() async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Give all eligible students one month free?'),
+        content: const Text(
+          'Every student without an active subscription will receive immediate access for one calendar month. Existing active paid or free subscriptions will not be shortened or overwritten. Suspended accounts are skipped.',
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+          ElevatedButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Activate for everyone')),
+        ],
+      ),
+    );
+    if (ok != true) return;
+    try {
+      final admin = _auth.currentUser;
+      final count = await _db.activateFreeSubscriptionsForAllStudents(
+        approvedBy: admin?.name.isNotEmpty == true ? admin!.name : (admin?.uid ?? 'admin'),
+      );
+      _message('One-month free access activated for $count eligible students.');
     } catch (e) {
       _message('Could not activate free access: ' + e.toString().replaceFirst('Exception: ', ''));
     }
