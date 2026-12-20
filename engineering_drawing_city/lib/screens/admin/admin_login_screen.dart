@@ -340,8 +340,8 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen>
                   const SizedBox(height: 12),
                   Wrap(spacing: 8, children: [
                     OutlinedButton.icon(onPressed: () => _tabs.animateTo(1), icon: const Icon(Icons.video_call), label: const Text('Manage videos')),
-                    OutlinedButton.icon(onPressed: () => _tabs.animateTo(2), icon: const Icon(Icons.people_outline), label: const Text('Manage students')),
-                    OutlinedButton.icon(onPressed: () => _tabs.animateTo(5), icon: const Icon(Icons.workspace_premium), label: const Text('Subscriptions')),
+                    OutlinedButton.icon(onPressed: () => _tabs.animateTo(3), icon: const Icon(Icons.people_outline), label: const Text('Manage students')),
+                    OutlinedButton.icon(onPressed: () => _tabs.animateTo(6), icon: const Icon(Icons.workspace_premium), label: const Text('Subscriptions')),
                   ]),
                 ],
               ))),
