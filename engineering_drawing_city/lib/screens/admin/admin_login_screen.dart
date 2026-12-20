@@ -372,7 +372,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen>
         ]),
         if (snapshot.hasError) const Text('Could not load videos.'),
         if (videos.isEmpty)
-          const Card(child: Padding(padding: EdgeInsets.all(28),
+          Card(child: Padding(padding: const EdgeInsets.all(28),
             child: Center(child: Text('No $category videos yet. Add the first lesson when ready.'))))
         else
           ...videos.map((v) => Card(margin: const EdgeInsets.only(bottom: 10), child: ListTile(
