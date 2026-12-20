@@ -860,7 +860,7 @@ class FirestoreService {
         userId: userId,
         status: 'active',
         startDate: now,
-        expiryDate: now.add(const Duration(days: 30)),
+        expiryDate: SubscriptionModel.addOneCalendarMonth(now),
         amount: 0,
         paymentReference: 'FREE-ADMIN-${now.microsecondsSinceEpoch}',
         source: 'admin_free',
@@ -872,6 +872,33 @@ class FirestoreService {
     _subscriptions[userId] = subscription;
     _subscriptionsController.add(_subscriptions.values.toList());
     return subscription;
+  }
+
+  /// Grants one calendar month of complimentary access to every eligible
+  /// student. Active entitlements and suspended accounts remain untouched.
+  Future<int> activateFreeSubscriptionsForAllStudents({
+    required String approvedBy,
+  }) async {
+    final admin = AuthService().currentUser;
+    if (admin == null || admin.role != 'admin') {
+      throw Exception('Administrator access is required.');
+    }
+    final users = await _db.collection('users').get();
+    var activated = 0;
+    for (final document in users.docs) {
+      final data = document.data();
+      if (data['role'] == 'admin' || data['isSuspended'] == true) continue;
+      try {
+        await activateFreeSubscription(
+          userId: document.id,
+          approvedBy: approvedBy,
+        );
+        activated++;
+      } on Exception catch (error) {
+        if (!error.toString().contains('already has active access')) rethrow;
+      }
+    }
+    return activated;
   }
 
   // ================= PAYMENTS =================
