@@ -25,6 +25,24 @@ class SubscriptionModel {
     required this.createdAt,
   });
 
+  /// Adds one calendar month and clamps month-end dates (for example,
+  /// 31 January becomes the final day of February).
+  static DateTime addOneCalendarMonth(DateTime value) {
+    final targetMonth = DateTime(value.year, value.month + 1, 1);
+    final lastDay = DateTime(targetMonth.year, targetMonth.month + 1, 0).day;
+    final day = value.day > lastDay ? lastDay : value.day;
+    return DateTime(
+      targetMonth.year,
+      targetMonth.month,
+      day,
+      value.hour,
+      value.minute,
+      value.second,
+      value.millisecond,
+      value.microsecond,
+    );
+  }
+
   static DateTime _readDate(dynamic value, DateTime fallback) {
     if (value is Timestamp) return value.toDate();
     if (value is DateTime) return value;
@@ -39,7 +57,7 @@ class SubscriptionModel {
       userId: data['userId'] ?? '',
       status: data['status'] ?? 'pending',
       startDate: _readDate(data['startDate'], now),
-      expiryDate: _readDate(data['expiryDate'], now.add(const Duration(days: 30))),
+      expiryDate: _readDate(data['expiryDate'], addOneCalendarMonth(now)),
       amount: (data['amount'] ?? 0.0).toDouble(),
       paymentReference: data['paymentReference'] ?? '',
       source: data['source'] as String? ?? 'payment',
