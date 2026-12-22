@@ -1,5 +1,5 @@
 import 'package:flutter/material.dart';
-import 'package:youtube_player_flutter/youtube_player_flutter.dart';
+import 'dart:convert';
 
 import 'package:engineering_drawing_city/models/app_settings_model.dart';
 import 'package:engineering_drawing_city/models/payment_model.dart';
@@ -7,6 +7,7 @@ import 'package:engineering_drawing_city/models/subscription_model.dart';
 import 'package:engineering_drawing_city/models/user_model.dart';
 import 'package:engineering_drawing_city/models/video_model.dart';
 import 'package:engineering_drawing_city/services/firebase_service.dart';
+import 'package:engineering_drawing_city/services/r2_library_service.dart';
 import 'package:engineering_drawing_city/theme/app_theme.dart';
 
 class AdminLoginScreen extends StatefulWidget {
@@ -201,6 +202,8 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen>
   late final TabController _tabs;
   final FirestoreService _db = FirestoreService();
   final AuthService _auth = AuthService();
+  final R2LibraryService _r2Library = R2LibraryService();
+  bool _isSyncingR2 = false;
 
   @override
   void initState() {
@@ -361,138 +364,110 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen>
       final videos = (snapshot.data ?? const <VideoModel>[])
           .where((video) => video.category.toLowerCase() == category.toLowerCase())
           .toList()
-        ..sort((a, b) {
-          final title = a.title.toLowerCase().compareTo(b.title.toLowerCase());
-          return title != 0 ? title : a.description.toLowerCase().compareTo(b.description.toLowerCase());
-        });
+        ..sort((a, b) => a.title.toLowerCase().compareTo(b.title.toLowerCase()));
       return _page(Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Row(children: [
-          Expanded(child: _heading('$category videos', 'Manage and arrange lessons in the $category section.')),
-          ElevatedButton.icon(onPressed: () => _videoDialog(), icon: const Icon(Icons.add), label: const Text('Add video')),
+          Expanded(child: _heading('$category videos', 'Cloudflare R2 inventory • ${videos.length} video records in EDC.')),
+          ElevatedButton.icon(
+            onPressed: _isSyncingR2 ? null : () => _syncR2Videos(category, videos),
+            icon: _isSyncingR2
+                ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))
+                : const Icon(Icons.sync),
+            label: Text(_isSyncingR2 ? 'Syncing…' : 'Sync from Cloudflare'),
+          ),
         ]),
-        if (snapshot.hasError) const Text('Could not load videos.'),
+        const SizedBox(height: 8),
+        const Text(
+          'Upload MP4 files manually to the private EDC R2 bucket. Use the matching folder: engineering-drawing/ or autocad/. Then sync here to add new lessons to the student library.',
+          style: TextStyle(color: AppTheme.textMuted, height: 1.4),
+        ),
+        const SizedBox(height: 14),
+        if (snapshot.hasError)
+          const Text('Could not load video records from Firestore.'),
         if (videos.isEmpty)
-          Card(child: Padding(padding: const EdgeInsets.all(28),
-            child: Center(child: Text('No $category videos yet. Add the first lesson when ready.'))))
+          const Card(child: Padding(
+            padding: EdgeInsets.all(28),
+            child: Center(child: Text('No synced R2 videos in this section yet. Upload MP4 files to Cloudflare, then select Sync from Cloudflare.')),
+          ))
         else
-          ...videos.map((v) => Card(margin: const EdgeInsets.only(bottom: 10), child: ListTile(
-            leading: SizedBox(width: 72, height: 48, child: Image.network(v.thumbnailUrl, fit: BoxFit.cover, errorBuilder: (_, __, ___) => const ColoredBox(color: AppTheme.darkNavy, child: Icon(Icons.play_circle_fill, color: Colors.white)))),
-            title: Text(v.title, style: const TextStyle(fontWeight: FontWeight.w600)),
-            subtitle: Text(v.category + ' • ' + (v.isPublished ? 'Published' : 'Draft') + '\n' + v.description,
-              maxLines: 3, overflow: TextOverflow.ellipsis),
-            isThreeLine: true,
-            trailing: Wrap(children: [
-              IconButton(tooltip: v.isPublished ? 'Unpublish' : 'Publish',
+          ...videos.map((v) => Card(
+            margin: const EdgeInsets.only(bottom: 10),
+            child: ListTile(
+              leading: SizedBox(
+                width: 72,
+                height: 48,
+                child: v.thumbnailUrl.trim().isEmpty
+                    ? const ColoredBox(color: AppTheme.darkNavy, child: Icon(Icons.play_circle_fill, color: Colors.white))
+                    : Image.network(v.thumbnailUrl, fit: BoxFit.cover,
+                        errorBuilder: (_, __, ___) => const ColoredBox(color: AppTheme.darkNavy, child: Icon(Icons.play_circle_fill, color: Colors.white))),
+              ),
+              title: Text(v.title, style: const TextStyle(fontWeight: FontWeight.w600)),
+              subtitle: Text(
+                (v.isPublished ? 'Published' : 'Draft') + ' • R2: ' + v.r2ObjectKey,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+              ),
+              trailing: IconButton(
+                tooltip: v.isPublished ? 'Unpublish' : 'Publish',
                 icon: Icon(v.isPublished ? Icons.visibility_outlined : Icons.visibility_off_outlined),
                 onPressed: () async {
                   try {
                     await _db.updateVideo(VideoModel(
                       id: v.id, title: v.title, description: v.description,
-                      youtubeVideoId: v.youtubeVideoId, r2ObjectKey: v.r2ObjectKey, thumbnailUrl: v.thumbnailUrl,
-                      courseId: v.courseId, category: v.category, order: v.order,
-                      isPublished: !v.isPublished, createdAt: v.createdAt, updatedAt: DateTime.now(),
+                      youtubeVideoId: '', r2ObjectKey: v.r2ObjectKey,
+                      thumbnailUrl: v.thumbnailUrl, courseId: v.courseId,
+                      category: v.category, order: v.order,
+                      isPublished: !v.isPublished, createdAt: v.createdAt,
+                      updatedAt: DateTime.now(),
                     ));
                   } catch (e) { _message('Could not update video: $e'); }
-                }),
-              IconButton(tooltip: 'Edit video', icon: const Icon(Icons.edit_outlined), onPressed: () => _videoDialog(video: v)),
-              IconButton(tooltip: 'Delete video', icon: const Icon(Icons.delete_outline, color: AppTheme.errorRed), onPressed: () => _deleteVideo(v)),
-            ]),
-          ))),
+                },
+              ),
+            ),
+          )),
       ]));
     },
   );
 
-  Future<void> _deleteVideo(VideoModel video) async {
-    final ok = await showDialog<bool>(context: context, builder: (ctx) => AlertDialog(
-      title: const Text('Delete video?'),
-      content: Text('“' + video.title + '” will be removed from the library.'),
-      actions: [
-        TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
-        ElevatedButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Delete')),
-      ],
-    ));
-    if (ok != true) return;
-    try { await _db.deleteVideo(video.id); _message('Video deleted.'); }
-    catch (e) { _message('Could not delete video: $e'); }
-  }
-
-  Future<void> _videoDialog({VideoModel? video}) async {
-    var category = video?.category == 'AutoCAD' ? 'AutoCAD' : 'Engineering Drawing';
-    var published = video?.isPublished ?? true;
-    final title = TextEditingController(text: video?.title ?? '');
-    final description = TextEditingController(text: video?.description ?? '');
-    final youtube = TextEditingController(text: video?.youtubeVideoId ?? '');
-    final r2Key = TextEditingController(text: video?.r2ObjectKey ?? '');
-    final thumbnail = TextEditingController(text: video?.thumbnailUrl ?? '');
-    await showDialog<void>(context: context, builder: (ctx) => StatefulBuilder(
-      builder: (ctx, setDialogState) => AlertDialog(
-        title: Text(video == null ? 'Add video lesson' : 'Edit video lesson'),
-        content: SizedBox(width: 460, child: SingleChildScrollView(child: Column(
-          mainAxisSize: MainAxisSize.min, children: [
-            DropdownButtonFormField<String>(
-              value: category, decoration: const InputDecoration(labelText: 'Video section'),
-              items: const [
-                DropdownMenuItem(value: 'Engineering Drawing', child: Text('Engineering Drawing')),
-                DropdownMenuItem(value: 'AutoCAD', child: Text('AutoCAD')),
-              ],
-              onChanged: (v) { if (v != null) setDialogState(() => category = v); },
-            ),
-            const SizedBox(height: 10),
-            TextField(controller: title, decoration: const InputDecoration(labelText: 'Video title')),
-            const SizedBox(height: 10),
-            TextField(controller: description, maxLines: 3, decoration: const InputDecoration(labelText: 'Video description')),
-            const SizedBox(height: 10),
-            TextField(controller: r2Key, decoration: const InputDecoration(labelText: 'EDC R2 object key (preferred, e.g. autocad/introduction-to-autocad.mp4)')),
-            const SizedBox(height: 6),
-            TextField(controller: youtube, decoration: const InputDecoration(labelText: 'Legacy YouTube URL or ID (optional if R2 key is set)')),
-            const SizedBox(height: 10),
-            TextField(controller: thumbnail, decoration: const InputDecoration(labelText: 'Thumbnail URL (optional)')),
-            SwitchListTile(contentPadding: EdgeInsets.zero, title: const Text('Publish lesson'),
-              value: published, onChanged: (v) => setDialogState(() => published = v)),
-          ],
-        ))),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
-          ElevatedButton(onPressed: () async {
-            final input = youtube.text.trim();
-            final id = input.isEmpty
-                ? ''
-                : (RegExp(r'(?:youtu\.be/|v=|/embed/|/shorts/)([A-Za-z0-9_-]{11})').firstMatch(input)?.group(1) ?? input);
-            final validYoutube = id.isEmpty || RegExp(r'^[A-Za-z0-9_-]{11}$').hasMatch(id);
-            final objectKey = r2Key.text.trim();
-            final validR2Key = objectKey.isEmpty ||
-                (objectKey.length <= 512 && !objectKey.startsWith('/') &&
-                 !objectKey.contains('..') && !objectKey.codeUnits.contains(92) &&
-                 (objectKey.startsWith('autocad/') || objectKey.startsWith('engineering-drawing/')) &&
-                 objectKey.toLowerCase().endsWith('.mp4'));
-            final thumb = thumbnail.text.trim().isNotEmpty
-                ? thumbnail.text.trim()
-                : (id.isNotEmpty ? 'https://img.youtube.com/vi/' + id + '/hqdefault.jpg' : '');
-            final uri = thumb.isEmpty ? null : Uri.tryParse(thumb);
-            final validThumb = thumb.isEmpty ||
-                (uri != null && uri.hasScheme && ['http', 'https'].contains(uri.scheme) && uri.host.isNotEmpty);
-            if (title.text.trim().isEmpty || description.text.trim().isEmpty ||
-                (id.isEmpty && objectKey.isEmpty) || !validYoutube || !validR2Key || !validThumb) {
-              _message('Enter a title and description, plus either a valid R2 MP4 object key or a YouTube video. Thumbnail URL is optional.');
-              return;
-            }
-            final now = DateTime.now();
-            try {
-              await _db.saveVideo(VideoModel(
-                id: video?.id ?? 'vid_' + now.microsecondsSinceEpoch.toString(),
-                title: title.text.trim(), description: description.text.trim(),
-                youtubeVideoId: id, r2ObjectKey: objectKey, thumbnailUrl: thumb, courseId: video?.courseId ?? '',
-                category: category, order: video?.order ?? 0, isPublished: published,
-                createdAt: video?.createdAt ?? now, updatedAt: now,
-              ));
-              if (ctx.mounted) Navigator.pop(ctx);
-              _message(video == null ? 'Video added.' : 'Video updated.');
-            } catch (e) { _message('Could not save video: $e'); }
-          }, child: Text(video == null ? 'Save video' : 'Update video')),
-        ],
-      ),
-    ));
-    title.dispose(); description.dispose(); youtube.dispose(); r2Key.dispose(); thumbnail.dispose();
+  Future<void> _syncR2Videos(String category, List<VideoModel> existingVideos) async {
+    setState(() => _isSyncingR2 = true);
+    try {
+      final prefix = category == 'AutoCAD' ? 'autocad/' : 'engineering-drawing/';
+      final keys = await _r2Library.listVideoKeys(prefix);
+      final existingByKey = {for (final video in existingVideos) video.r2ObjectKey: video};
+      var added = 0;
+      for (final key in keys) {
+        if (existingByKey.containsKey(key)) continue;
+        final fileName = key.split('/').last.replaceFirst(RegExp(r'\.mp4$', caseSensitive: false), '');
+        final title = fileName
+            .replaceAll(RegExp(r'[_-]+'), ' ')
+            .split(' ')
+            .where((part) => part.isNotEmpty)
+            .map((part) => part[0].toUpperCase() + part.substring(1))
+            .join(' ');
+        final id = 'r2_${base64Url.encode(utf8.encode(key)).replaceAll('=', '')}';
+        final now = DateTime.now();
+        await _db.saveVideo(VideoModel(
+          id: id,
+          title: title.isEmpty ? 'Untitled video' : title,
+          description: 'Video lesson uploaded to EDC Cloudflare storage.',
+          youtubeVideoId: '',
+          r2ObjectKey: key,
+          thumbnailUrl: '',
+          category: category,
+          order: 0,
+          isPublished: true,
+          createdAt: now,
+          updatedAt: now,
+        ));
+        added++;
+      }
+      if (mounted) _message('Cloudflare sync complete: ${keys.length} MP4 files found, $added new lessons added.');
+    } catch (e) {
+      if (mounted) _message('Cloudflare sync failed: $e');
+    } finally {
+      if (mounted) setState(() => _isSyncingR2 = false);
+    }
   }
 
   Widget _students() => StreamBuilder<List<UserModel>>(
