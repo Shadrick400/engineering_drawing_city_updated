@@ -36,6 +36,32 @@ an administrator). No service-account key or Firestore Admin credential is used.
 
 ## API
 
+### Admin library inventory
+
+The authenticated admin dashboard calls:
+
+```http
+GET /admin/objects?prefix=engineering-drawing/
+Authorization: Bearer <Firebase ID token>
+```
+
+Use `autocad/` for AutoCAD. The Worker verifies the Firebase session, reads the
+caller's Firestore profile, and permits only non-suspended users whose profile
+role is `admin`. It lists MP4 object keys from the private R2 bucket, paginating
+with the returned cursor. The Flutter admin dashboard uses these keys to create
+missing Firestore lesson records. Titles are generated from the MP4 filenames;
+the folder determines the student section. No public R2 URL is returned.
+
+Upload files manually into one of these folders:
+
+- `engineering-drawing/<lesson-name>.mp4`
+- `autocad/<lesson-name>.mp4`
+
+Then use **Sync from Cloudflare** in the corresponding admin section. Do not
+upload files to a public bucket or expose R2.dev URLs.
+
+### Playback
+
 1. The app requests a playback URL:
 
 ```http
@@ -75,8 +101,12 @@ links, not all screen recording or temporary sharing.
 
 ## Current migration status
 
-Only the test object `autocad/introduction-to-autocad.mp4` has been uploaded.
-This Worker does not change existing YouTube video records or the Flutter player.
-Before enabling it in the app, add the correct `r2ObjectKey` to the matching
-Firestore video document and implement the app's authenticated `POST /playback`
-request. Keep the existing YouTube path available until end-to-end tests pass.
+The app now uses R2 object keys as its only supported video source. The admin
+dashboard no longer asks for YouTube links or manual video metadata entry; it
+synchronizes MP4 objects from the two approved R2 folders into Firestore lesson
+records. Existing Firestore records that contain only YouTube IDs will not appear
+in the student library until their matching MP4 files are uploaded to R2 and
+synchronized.
+
+The Worker and Flutter changes still require deployment/configuration and
+end-to-end validation before R2 sync or playback will work in the live app.
