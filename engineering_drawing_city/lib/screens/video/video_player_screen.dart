@@ -26,7 +26,6 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen> {
   StreamSubscription? _subscriptionUpdates;
   Timer? _subscriptionExpiryTimer;
   bool _isCompleted = false;
-  String? _playerError;
   final Set<String> _completedLessonIds = {};
 
   @override
@@ -88,7 +87,6 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen> {
     setState(() {
       _currentVideo = video;
       _isCompleted = _completedLessonIds.contains(video.id);
-      _playerError = null;
     });
   }
 
