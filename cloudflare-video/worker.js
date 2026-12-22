@@ -84,9 +84,12 @@ async function createPlaybackUrl(request, env, videoId, cors) {
   if (!profile) return json({ error: "Your EDC account could not be verified." }, 403, cors);
 
   const isAdmin = profile.fields?.role?.stringValue === "admin";
+  let subscriptionExpiryMs = null;
   if (!isAdmin) {
-    const subscription = await findActiveSubscription(env, uid, idToken);
-    if (!subscription) return json({ error: "An active subscription is required to watch this lesson." }, 403, cors);
+    subscriptionExpiryMs = await findActiveSubscription(env, uid, idToken);
+    if (!subscriptionExpiryMs) {
+      return json({ error: "An active subscription is required to watch this lesson." }, 403, cors);
+    }
   }
 
   const video = await firestoreGet(env, `videos/${videoId}`, idToken);
@@ -103,7 +106,8 @@ async function createPlaybackUrl(request, env, videoId, cors) {
   const object = await env.EDC_VIDEOS.head(objectKey);
   if (!object) return json({ error: "The lesson video file is not present in storage yet." }, 404, cors);
 
-  const expiresAt = Math.floor(Date.now() / 1000) + TOKEN_TTL_SECONDS;
+  const tokenExpiryMs = Math.min(Date.now() + TOKEN_TTL_SECONDS * 1000, subscriptionExpiryMs ?? Number.MAX_SAFE_INTEGER);
+  const expiresAt = Math.floor(tokenExpiryMs / 1000);
   const payload = base64UrlEncode(JSON.stringify({
     uid,
     videoId,
@@ -241,13 +245,14 @@ async function findActiveSubscription(env, uid, idToken) {
   }
   const rows = await response.json();
   const now = Date.now();
-  return rows.some((row) => {
+  const expiries = rows.map((row) => {
     const fields = row.document?.fields;
-    if (!fields || fields.status?.stringValue !== "active") return false;
+    if (!fields || fields.status?.stringValue !== "active") return null;
     const expiry = fields.expiryDate?.timestampValue;
     const expiryMs = expiry ? Date.parse(expiry) : NaN;
-    return Number.isFinite(expiryMs) && expiryMs > now;
-  });
+    return Number.isFinite(expiryMs) && expiryMs > now ? expiryMs : null;
+  }).filter((value) => value !== null);
+  return expiries.length ? Math.max(...expiries) : null;
 }
 
 function bearerToken(request) {
