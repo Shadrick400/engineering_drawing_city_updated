@@ -6,6 +6,7 @@ import 'package:youtube_player_flutter/youtube_player_flutter.dart';
 import 'package:engineering_drawing_city/models/video_model.dart';
 import 'package:engineering_drawing_city/services/firebase_service.dart';
 import 'package:engineering_drawing_city/theme/app_theme.dart';
+import 'package:engineering_drawing_city/widgets/r2_video_player.dart';
 
 class VideoPlayerScreen extends StatefulWidget {
   final VideoModel video;
@@ -118,7 +119,7 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen> {
         .where((video) =>
             video.isPublished &&
             video.category.trim().toLowerCase() == category &&
-            video.youtubeVideoId.trim().isNotEmpty)
+            (video.youtubeVideoId.trim().isNotEmpty || video.r2ObjectKey.trim().isNotEmpty))
         .toList()
       ..sort((a, b) {
         final titleOrder =
@@ -129,9 +130,10 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen> {
   }
 
   void _switchVideo(VideoModel video) {
-    final videoId = _normaliseVideoId(video.youtubeVideoId);
-    if (videoId == null) {
-      _showMessage('This lesson has an invalid YouTube video link.');
+    final isR2Video = video.r2ObjectKey.trim().isNotEmpty;
+    final videoId = isR2Video ? null : _normaliseVideoId(video.youtubeVideoId);
+    if (!isR2Video && videoId == null) {
+      _showMessage('This lesson has no valid EDC video file or YouTube source.');
       return;
     }
     setState(() {
@@ -139,7 +141,9 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen> {
       _isCompleted = _completedLessonIds.contains(video.id);
       _playerError = null;
     });
-    _youtubeController.cueVideoById(videoId: videoId);
+    if (videoId != null) {
+      _youtubeController.cueVideoById(videoId: videoId);
+    }
   }
 
   void _navigateToPrevious(List<VideoModel> playlist) {
@@ -278,6 +282,13 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen> {
       );
     }
 
+    if (_currentVideo.r2ObjectKey.trim().isNotEmpty) {
+      return R2VideoPlayer(
+        key: ValueKey('r2-${_currentVideo.id}'),
+        videoId: _currentVideo.id,
+      );
+    }
+
     final videoId = _normaliseVideoId(_currentVideo.youtubeVideoId);
     if (videoId == null) {
       return _playerMessage(
@@ -350,6 +361,7 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen> {
   }
 
   void _retryCurrentVideo() {
+    if (_currentVideo.r2ObjectKey.trim().isNotEmpty) return;
     final videoId = _normaliseVideoId(_currentVideo.youtubeVideoId);
     if (videoId == null) return;
     setState(() => _playerError = null);
@@ -546,7 +558,15 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen> {
   Widget _thumbnail(VideoModel video) {
     final url = video.thumbnailUrl.trim().isNotEmpty
         ? video.thumbnailUrl.trim()
-        : 'https://img.youtube.com/vi/${video.youtubeVideoId}/hqdefault.jpg';
+        : (video.youtubeVideoId.trim().isNotEmpty
+            ? 'https://img.youtube.com/vi/${video.youtubeVideoId}/hqdefault.jpg'
+            : '');
+    if (url.isEmpty) {
+      return const ColoredBox(
+        color: AppTheme.darkNavy,
+        child: Icon(Icons.play_circle_fill, color: Colors.white, size: 30),
+      );
+    }
     return Image.network(
       url,
       fit: BoxFit.cover,
