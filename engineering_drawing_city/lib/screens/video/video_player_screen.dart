@@ -24,7 +24,7 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen> {
   final FirestoreService _firestoreService = FirestoreService();
   final AuthService _authService = AuthService();
 
-  late YoutubePlayerController _youtubeController;
+  YoutubePlayerController? _youtubeController;
   StreamSubscription? _subscriptionUpdates;
   Timer? _subscriptionExpiryTimer;
   bool _isCompleted = false;
@@ -35,7 +35,11 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen> {
   void initState() {
     super.initState();
     _currentVideo = widget.video;
+    if (_currentVideo.r2ObjectKey.trim().isEmpty) {
+      final oldController = _youtubeController;
+    if (oldController != null) unawaited(oldController.close());
     _youtubeController = _createPlayer(_currentVideo);
+    }
     _watchSubscription();
   }
 
@@ -96,7 +100,8 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen> {
         if (remaining > Duration.zero) {
           _subscriptionExpiryTimer = Timer(remaining, () {
             if (!mounted) return;
-            unawaited(_youtubeController.pauseVideo());
+            final controller = _youtubeController;
+            if (controller != null) unawaited(controller.pauseVideo());
             setState(() {});
           });
         }
@@ -141,8 +146,16 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen> {
       _isCompleted = _completedLessonIds.contains(video.id);
       _playerError = null;
     });
+    final existingController = _youtubeController;
     if (videoId != null) {
-      _youtubeController.cueVideoById(videoId: videoId);
+      if (existingController == null) {
+        _youtubeController = _createPlayer(video);
+      } else {
+        unawaited(existingController.pauseVideo());
+        existingController.cueVideoById(videoId: videoId);
+      }
+    } else if (existingController != null) {
+      unawaited(existingController.pauseVideo());
     }
   }
 
@@ -174,7 +187,8 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen> {
   void dispose() {
     _subscriptionUpdates?.cancel();
     _subscriptionExpiryTimer?.cancel();
-    unawaited(_youtubeController.close());
+    final controller = _youtubeController;
+    if (controller != null) unawaited(controller.close());
     super.dispose();
   }
 
@@ -312,7 +326,7 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen> {
         color: Colors.black,
         child: YoutubePlayer(
           key: ValueKey(_currentVideo.id),
-          controller: _youtubeController,
+          controller: _youtubeController!,
           aspectRatio: 16 / 9,
           backgroundColor: Colors.black,
           autoFullScreen: true,
