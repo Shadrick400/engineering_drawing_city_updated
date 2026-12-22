@@ -295,12 +295,33 @@ class _R2VideoPlayerState extends State<R2VideoPlayer> {
                               style: const TextStyle(color: Colors.white, fontSize: 11),
                             ),
                             const Spacer(),
-                            IconButton(
-                              tooltip: _muted ? 'Unmute' : 'Mute',
-                              visualDensity: VisualDensity.compact,
-                              color: Colors.white,
-                              onPressed: _toggleMute,
-                              icon: Icon(_muted ? Icons.volume_off : Icons.volume_up),
+                            PopupMenuButton<double>(
+                              tooltip: 'Volume',
+                              icon: Icon(_muted ? Icons.volume_off : Icons.volume_up, color: Colors.white),
+                              onSelected: (volume) async {
+                                _muted = volume == 0;
+                                await controller.setVolume(volume);
+                                if (mounted) setState(() {});
+                              },
+                              itemBuilder: (_) => const [
+                                PopupMenuItem(value: 0, child: Text('Mute')),
+                                PopupMenuItem(value: 0.25, child: Text('25% volume')),
+                                PopupMenuItem(value: 0.5, child: Text('50% volume')),
+                                PopupMenuItem(value: 0.75, child: Text('75% volume')),
+                                PopupMenuItem(value: 1, child: Text('100% volume')),
+                              ],
+                            ),
+                            PopupMenuButton<double>(
+                              tooltip: 'Playback speed',
+                              icon: const Icon(Icons.speed, color: Colors.white),
+                              onSelected: (speed) => controller.setPlaybackSpeed(speed),
+                              itemBuilder: (_) => const [
+                                PopupMenuItem(value: 0.75, child: Text('0.75×')),
+                                PopupMenuItem(value: 1, child: Text('Normal speed')),
+                                PopupMenuItem(value: 1.25, child: Text('1.25×')),
+                                PopupMenuItem(value: 1.5, child: Text('1.5×')),
+                                PopupMenuItem(value: 2, child: Text('2×')),
+                              ],
                             ),
                             if (!fullscreen)
                               IconButton(
