@@ -946,7 +946,7 @@ class _AdminSettingsTabState extends State<_AdminSettingsTab> {
             final objectKey = r2Key.text.trim();
             final validR2Key = objectKey.isEmpty ||
                 (objectKey.length <= 512 && !objectKey.startsWith('/') &&
-                 !objectKey.contains('..') && !objectKey.contains('\\\\') &&
+                 !objectKey.contains('..') && !objectKey.codeUnits.contains(92) &&
                  (objectKey.startsWith('autocad/') || objectKey.startsWith('engineering-drawing/')) &&
                  objectKey.toLowerCase().endsWith('.mp4'));
             final thumb = thumbnail.text.trim().isNotEmpty
