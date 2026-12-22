@@ -36,9 +36,7 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen> {
     super.initState();
     _currentVideo = widget.video;
     if (_currentVideo.r2ObjectKey.trim().isEmpty) {
-      final oldController = _youtubeController;
-    if (oldController != null) unawaited(oldController.close());
-    _youtubeController = _createPlayer(_currentVideo);
+      _youtubeController = _createPlayer(_currentVideo);
     }
     _watchSubscription();
   }
@@ -379,7 +377,8 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen> {
     final videoId = _normaliseVideoId(_currentVideo.youtubeVideoId);
     if (videoId == null) return;
     setState(() => _playerError = null);
-    unawaited(_youtubeController.close());
+    final oldController = _youtubeController;
+    if (oldController != null) unawaited(oldController.close());
     _youtubeController = _createPlayer(_currentVideo);
     setState(() {});
   }
