@@ -77,11 +77,6 @@ async function createPlaybackUrl(request, env, videoId, cors) {
 
   // Firestore REST evaluates the supplied Firebase ID token against the
   // project's deployed Security Rules. No service-account key is stored here.
-  const user = await firestoreGet(env, `users/${videoId}`, idToken).catch(() => null);
-  // The user document is fetched below using the authenticated user's UID;
-  // this placeholder is intentionally not used to make any authorization decision.
-  void user;
-
   const uid = await authenticatedUid(env, idToken);
   if (!uid) return json({ error: "Your session is invalid. Please sign in again." }, 401, cors);
 
