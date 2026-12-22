@@ -149,7 +149,7 @@ class _CoursesScreenState extends State<CoursesScreen>
           video.title.toLowerCase().contains(_searchQuery) ||
           video.description.toLowerCase().contains(_searchQuery);
       return video.isPublished &&
-          video.youtubeVideoId.trim().isNotEmpty &&
+          video.r2ObjectKey.trim().isNotEmpty &&
           matchesCategory &&
           matchesSearch;
     }).toList()
@@ -217,9 +217,7 @@ class _VideoCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final thumbnailUrl = video.thumbnailUrl.trim().isNotEmpty
-        ? video.thumbnailUrl.trim()
-        : 'https://img.youtube.com/vi/${video.youtubeVideoId}/hqdefault.jpg';
+    final thumbnailUrl = video.thumbnailUrl.trim();
 
     return Card(
       clipBehavior: Clip.antiAlias,
@@ -236,7 +234,8 @@ class _VideoCard extends StatelessWidget {
               child: Stack(
                 fit: StackFit.expand,
                 children: [
-                  Image.network(
+                  if (thumbnailUrl.isNotEmpty)
+                    Image.network(
                     thumbnailUrl,
                     fit: BoxFit.cover,
                     loadingBuilder: (context, child, progress) {
@@ -253,15 +252,14 @@ class _VideoCard extends StatelessWidget {
                     },
                     errorBuilder: (_, __, ___) => const ColoredBox(
                       color: AppTheme.darkNavy,
-                      child: Center(
-                        child: Icon(
-                          Icons.ondemand_video,
-                          color: Colors.white70,
-                          size: 42,
-                        ),
-                      ),
+                      child: Center(child: Icon(Icons.ondemand_video, color: Colors.white70, size: 42)),
                     ),
-                  ),
+                  )
+                  else
+                    const ColoredBox(
+                      color: AppTheme.darkNavy,
+                      child: Center(child: Icon(Icons.ondemand_video, color: Colors.white70, size: 42)),
+                    ),
                   DecoratedBox(
                     decoration: BoxDecoration(
                       gradient: LinearGradient(
