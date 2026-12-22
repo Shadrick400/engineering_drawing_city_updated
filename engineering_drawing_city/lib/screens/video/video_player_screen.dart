@@ -1,7 +1,6 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
-import 'package:youtube_player_flutter/youtube_player_flutter.dart';
 
 import 'package:engineering_drawing_city/models/video_model.dart';
 import 'package:engineering_drawing_city/services/firebase_service.dart';
@@ -24,7 +23,6 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen> {
   final FirestoreService _firestoreService = FirestoreService();
   final AuthService _authService = AuthService();
 
-  YoutubePlayerController? _youtubeController;
   StreamSubscription? _subscriptionUpdates;
   Timer? _subscriptionExpiryTimer;
   bool _isCompleted = false;
@@ -35,55 +33,7 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen> {
   void initState() {
     super.initState();
     _currentVideo = widget.video;
-    if (_currentVideo.r2ObjectKey.trim().isEmpty) {
-      _youtubeController = _createPlayer(_currentVideo);
-    }
     _watchSubscription();
-  }
-
-  String? _normaliseVideoId(String value) {
-    final input = value.trim();
-    final allowedId = RegExp(r'^[A-Za-z0-9_-]{11}');
-    if (input.length == 11 && allowedId.hasMatch(input)) return input;
-
-    final uri = Uri.tryParse(
-      input.startsWith('http://') || input.startsWith('https://')
-          ? input
-          : 'https://$input',
-    );
-    if (uri == null) return null;
-
-    final host = uri.host.toLowerCase().replaceFirst('www.', '');
-    String? id;
-    if (host == 'youtu.be') {
-      id = uri.pathSegments.isEmpty ? null : uri.pathSegments.first;
-    } else if (host == 'youtube.com' || host == 'm.youtube.com' ||
-        host == 'youtube-nocookie.com') {
-      if (uri.path == '/watch') {
-        id = uri.queryParameters['v'];
-      } else if (uri.pathSegments.length >= 2 &&
-          ['embed', 'shorts', 'live', 'v'].contains(uri.pathSegments.first)) {
-        id = uri.pathSegments[1];
-      }
-    }
-
-    return id != null && id.length == 11 && allowedId.hasMatch(id) ? id : null;
-  }
-
-  YoutubePlayerController _createPlayer(VideoModel video) {
-    final videoId = _normaliseVideoId(video.youtubeVideoId);
-    return YoutubePlayerController.fromVideoId(
-      videoId: videoId ?? '',
-      autoPlay: false,
-      params: const YoutubePlayerParams(
-        showControls: true,
-        showFullscreenButton: true,
-        enableCaption: true,
-        playsInline: true,
-        strictRelatedVideos: true,
-        privacyEnhancedMode: true,
-      ),
-    );
   }
 
   void _watchSubscription() {
@@ -98,8 +48,6 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen> {
         if (remaining > Duration.zero) {
           _subscriptionExpiryTimer = Timer(remaining, () {
             if (!mounted) return;
-            final controller = _youtubeController;
-            if (controller != null) unawaited(controller.pauseVideo());
             setState(() {});
           });
         }
@@ -122,7 +70,7 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen> {
         .where((video) =>
             video.isPublished &&
             video.category.trim().toLowerCase() == category &&
-            (video.youtubeVideoId.trim().isNotEmpty || video.r2ObjectKey.trim().isNotEmpty))
+            video.r2ObjectKey.trim().isNotEmpty)
         .toList()
       ..sort((a, b) {
         final titleOrder =
@@ -133,10 +81,8 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen> {
   }
 
   void _switchVideo(VideoModel video) {
-    final isR2Video = video.r2ObjectKey.trim().isNotEmpty;
-    final videoId = isR2Video ? null : _normaliseVideoId(video.youtubeVideoId);
-    if (!isR2Video && videoId == null) {
-      _showMessage('This lesson has no valid EDC video file or YouTube source.');
+    if (video.r2ObjectKey.trim().isEmpty) {
+      _showMessage('This lesson has no Cloudflare R2 video file.');
       return;
     }
     setState(() {
@@ -144,17 +90,6 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen> {
       _isCompleted = _completedLessonIds.contains(video.id);
       _playerError = null;
     });
-    final existingController = _youtubeController;
-    if (videoId != null) {
-      if (existingController == null) {
-        _youtubeController = _createPlayer(video);
-      } else {
-        unawaited(existingController.pauseVideo());
-        existingController.cueVideoById(videoId: videoId);
-      }
-    } else if (existingController != null) {
-      unawaited(existingController.pauseVideo());
-    }
   }
 
   void _navigateToPrevious(List<VideoModel> playlist) {
@@ -185,8 +120,6 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen> {
   void dispose() {
     _subscriptionUpdates?.cancel();
     _subscriptionExpiryTimer?.cancel();
-    final controller = _youtubeController;
-    if (controller != null) unawaited(controller.close());
     super.dispose();
   }
 
@@ -257,130 +190,28 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen> {
       return AspectRatio(
         aspectRatio: 16 / 9,
         child: Container(
-          decoration: BoxDecoration(
-            color: AppTheme.darkNavy,
-            borderRadius: BorderRadius.circular(14),
-          ),
+          decoration: BoxDecoration(color: AppTheme.darkNavy, borderRadius: BorderRadius.circular(14)),
           padding: const EdgeInsets.all(24),
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              const Icon(Icons.lock_outline,
-                  size: 46, color: AppTheme.accentGold),
-              const SizedBox(height: 12),
-              const Text(
-                'Premium Video Lesson',
-                style: TextStyle(
-                  color: Colors.white,
-                  fontSize: 20,
-                  fontWeight: FontWeight.bold,
-                ),
-              ),
-              const SizedBox(height: 8),
-              const Text(
-                'An active student subscription is required to watch this lesson.',
-                textAlign: TextAlign.center,
-                style: TextStyle(color: Colors.white70),
-              ),
-              const SizedBox(height: 16),
-              ElevatedButton.icon(
-                onPressed: () => Navigator.pushNamed(context, '/profile'),
-                icon: const Icon(Icons.workspace_premium),
-                label: const Text('View Subscription Options'),
-              ),
-            ],
-          ),
+          child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
+            const Icon(Icons.lock_outline, size: 46, color: AppTheme.accentGold),
+            const SizedBox(height: 12),
+            const Text('Premium Video Lesson', style: TextStyle(color: Colors.white, fontSize: 20, fontWeight: FontWeight.bold)),
+            const SizedBox(height: 8),
+            const Text('An active student subscription is required to watch this lesson.', textAlign: TextAlign.center, style: TextStyle(color: Colors.white70)),
+            const SizedBox(height: 16),
+            ElevatedButton.icon(
+              onPressed: () => Navigator.pushNamed(context, '/profile'),
+              icon: const Icon(Icons.workspace_premium),
+              label: const Text('View Subscription Options'),
+            ),
+          ]),
         ),
       );
     }
-
-    if (_currentVideo.r2ObjectKey.trim().isNotEmpty) {
-      return R2VideoPlayer(
-        key: ValueKey('r2-${_currentVideo.id}'),
-        videoId: _currentVideo.id,
-      );
+    if (_currentVideo.r2ObjectKey.trim().isEmpty) {
+      return _playerMessage('Video not available', 'This lesson has not been synced from the private Cloudflare R2 library.', Icons.cloud_off);
     }
-
-    final videoId = _normaliseVideoId(_currentVideo.youtubeVideoId);
-    if (videoId == null) {
-      return _playerMessage(
-        'Invalid video link',
-        'This lesson does not contain a valid YouTube video ID. Please ask an administrator to correct it.',
-        Icons.link_off,
-      );
-    }
-    if (_playerError != null) {
-      return _playerMessage(
-        'Video could not be loaded',
-        'YouTube reported: $_playerError. Check your connection or try again.',
-        Icons.cloud_off,
-        onRetry: _retryCurrentVideo,
-      );
-    }
-
-    return AspectRatio(
-      aspectRatio: 16 / 9,
-      child: ColoredBox(
-        color: Colors.black,
-        child: YoutubePlayer(
-          key: ValueKey(_currentVideo.id),
-          controller: _youtubeController!,
-          aspectRatio: 16 / 9,
-          backgroundColor: Colors.black,
-          autoFullScreen: true,
-          enableFullScreenOnVerticalDrag: true,
-          keepAlive: true,
-        ),
-      ),
-    );
-  }
-
-  Widget _playerMessage(
-    String title,
-    String message,
-    IconData icon, {
-    VoidCallback? onRetry,
-  }) {
-    return AspectRatio(
-      aspectRatio: 16 / 9,
-      child: Container(
-        decoration: BoxDecoration(
-          color: AppTheme.darkNavy,
-          borderRadius: BorderRadius.circular(12),
-        ),
-        padding: const EdgeInsets.all(20),
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Icon(icon, color: Colors.white70, size: 38),
-            const SizedBox(height: 10),
-            Text(title, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
-            const SizedBox(height: 6),
-            Text(message, textAlign: TextAlign.center, style: const TextStyle(color: Colors.white70, fontSize: 12)),
-            if (onRetry != null) ...[
-              const SizedBox(height: 12),
-              OutlinedButton.icon(
-                onPressed: onRetry,
-                icon: const Icon(Icons.refresh),
-                label: const Text('Retry'),
-                style: OutlinedButton.styleFrom(foregroundColor: Colors.white),
-              ),
-            ],
-          ],
-        ),
-      ),
-    );
-  }
-
-  void _retryCurrentVideo() {
-    if (_currentVideo.r2ObjectKey.trim().isNotEmpty) return;
-    final videoId = _normaliseVideoId(_currentVideo.youtubeVideoId);
-    if (videoId == null) return;
-    setState(() => _playerError = null);
-    final oldController = _youtubeController;
-    if (oldController != null) unawaited(oldController.close());
-    _youtubeController = _createPlayer(_currentVideo);
-    setState(() {});
+    return R2VideoPlayer(key: ValueKey('r2-${_currentVideo.id}'), videoId: _currentVideo.id);
   }
 
   Widget _buildNavigationRow(List<VideoModel> playlist) {
@@ -569,11 +400,7 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen> {
   }
 
   Widget _thumbnail(VideoModel video) {
-    final url = video.thumbnailUrl.trim().isNotEmpty
-        ? video.thumbnailUrl.trim()
-        : (video.youtubeVideoId.trim().isNotEmpty
-            ? 'https://img.youtube.com/vi/${video.youtubeVideoId}/hqdefault.jpg'
-            : '');
+    final url = video.thumbnailUrl.trim();
     if (url.isEmpty) {
       return const ColoredBox(
         color: AppTheme.darkNavy,
