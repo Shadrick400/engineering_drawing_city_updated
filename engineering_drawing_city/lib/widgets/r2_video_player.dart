@@ -125,15 +125,6 @@ class _R2VideoPlayerState extends State<R2VideoPlayer> {
     _scheduleHide();
   }
 
-  Future<void> _toggleMute() async {
-    final controller = _controller;
-    if (controller == null) return;
-    _muted = !_muted;
-    await controller.setVolume(_muted ? 0 : 1);
-    if (mounted) setState(() {});
-    _scheduleHide();
-  }
-
   Future<void> _openFullscreen() async {
     await SystemChrome.setPreferredOrientations(const [
       DeviceOrientation.landscapeLeft,
