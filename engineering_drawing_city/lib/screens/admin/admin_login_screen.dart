@@ -457,7 +457,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen>
             final input = youtube.text.trim();
             final id = input.isEmpty
                 ? ''
-                : (RegExp(r'(?:youtu\\.be/|v=|/embed/|/shorts/)([A-Za-z0-9_-]{11})').firstMatch(input)?.group(1) ?? input);
+                : (RegExp(r'(?:youtu\.be/|v=|/embed/|/shorts/)([A-Za-z0-9_-]{11})').firstMatch(input)?.group(1) ?? input);
             final validYoutube = id.isEmpty || RegExp(r'^[A-Za-z0-9_-]{11}$').hasMatch(id);
             final objectKey = r2Key.text.trim();
             final validR2Key = objectKey.isEmpty ||
