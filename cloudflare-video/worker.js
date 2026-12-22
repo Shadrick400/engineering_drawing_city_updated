@@ -45,6 +45,11 @@ export default {
         return json({ error: "PLAYBACK_SIGNING_SECRET must be configured (at least 32 characters)." }, 500, cors);
       }
 
+      if (url.pathname === "/admin/objects") {
+        if (request.method !== "GET") return json({ error: "Method not allowed." }, 405, cors, { Allow: "GET, OPTIONS" });
+        return await listAdminObjects(request, env, url, cors);
+      }
+
       const playbackMatch = url.pathname.match(/^\/playback\/([A-Za-z0-9_-]{1,150})$/);
       if (playbackMatch) {
         if (request.method !== "POST") return json({ error: "Method not allowed." }, 405, cors, { Allow: "POST, OPTIONS" });
@@ -70,6 +75,38 @@ export default {
     }
   },
 };
+
+
+async function listAdminObjects(request, env, url, cors) {
+  const idToken = bearerToken(request);
+  if (!idToken) return json({ error: "Administrator sign-in is required." }, 401, cors);
+  const uid = await authenticatedUid(env, idToken);
+  if (!uid) return json({ error: "Your session is invalid. Please sign in again." }, 401, cors);
+  const profile = await firestoreGet(env, `users/${uid}`, idToken);
+  if (!profile || profile.fields?.role?.stringValue !== "admin" ||
+      profile.fields?.isSuspended?.booleanValue === true) {
+    return json({ error: "Administrator access is required." }, 403, cors);
+  }
+
+  const prefix = url.searchParams.get("prefix") || "";
+  if (!VIDEO_PREFIXES.includes(prefix)) {
+    return json({ error: "Use an approved video folder prefix." }, 400, cors);
+  }
+  const cursor = url.searchParams.get("cursor") || undefined;
+  const page = await env.EDC_VIDEOS.list({ prefix, limit: 1000, cursor });
+  const objects = page.objects
+    .filter((object) => object.key.toLowerCase().endsWith(".mp4"))
+    .map((object) => ({
+      key: object.key,
+      size: object.size,
+      uploaded: object.uploaded ? object.uploaded.toISOString() : null,
+    }));
+  return json({
+    objects,
+    truncated: page.truncated,
+    cursor: page.truncated ? page.cursor : null,
+  }, 200, cors);
+}
 
 async function createPlaybackUrl(request, env, videoId, cors) {
   const idToken = bearerToken(request);
