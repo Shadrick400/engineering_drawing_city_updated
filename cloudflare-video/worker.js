@@ -82,6 +82,9 @@ async function createPlaybackUrl(request, env, videoId, cors) {
 
   const profile = await firestoreGet(env, `users/${uid}`, idToken);
   if (!profile) return json({ error: "Your EDC account could not be verified." }, 403, cors);
+  if (profile.fields?.isSuspended?.booleanValue === true) {
+    return json({ error: "This EDC account is suspended. Contact support for assistance." }, 403, cors);
+  }
 
   const isAdmin = profile.fields?.role?.stringValue === "admin";
   let subscriptionExpiryMs = null;
