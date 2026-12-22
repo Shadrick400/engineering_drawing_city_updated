@@ -329,7 +329,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen>
               _heading('Admin overview', 'Live platform information. No demo accounts or sample lessons.'),
               Wrap(spacing: 12, runSpacing: 12, children: [
                 _stat('Registered students', users.where((u) => u.role != 'admin').length.toString(), Icons.people_outline, AppTheme.primaryBlue),
-                _stat('Published videos', videos.where((v) => v.isPublished).length.toString(), Icons.ondemand_video, AppTheme.accentCyan),
+                _stat('Published videos', videos.where((v) => v.isPublished && v.r2ObjectKey.trim().isNotEmpty).length.toString(), Icons.ondemand_video, AppTheme.accentCyan),
                 _stat('Active subscriptions', subs.where((s) => s.status == 'active' && s.expiryDate.isAfter(now)).length.toString(), Icons.verified, AppTheme.successGreen),
                 _stat('Pending payments', payments.where((p) => p.status == 'pending').length.toString(), Icons.pending_actions, Colors.orange),
               ]),
@@ -362,7 +362,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen>
     stream: _db.getVideos(),
     builder: (context, snapshot) {
       final videos = (snapshot.data ?? const <VideoModel>[])
-          .where((video) => video.category.toLowerCase() == category.toLowerCase())
+          .where((video) => video.category.toLowerCase() == category.toLowerCase() && video.r2ObjectKey.trim().isNotEmpty)
           .toList()
         ..sort((a, b) => a.title.toLowerCase().compareTo(b.title.toLowerCase()));
       return _page(Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
