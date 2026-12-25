@@ -56,6 +56,18 @@ export default {
         return await uploadSubtitle(request, env, subtitleUploadMatch[1], cors);
       }
 
+      const thumbnailUploadMatch = url.pathname.match(/^\/admin\/thumbnails\/([A-Za-z0-9_-]{1,150})$/);
+      if (thumbnailUploadMatch) {
+        if (request.method !== "PUT") return json({ error: "Method not allowed." }, 405, cors, { Allow: "PUT, OPTIONS" });
+        return await uploadThumbnail(request, env, thumbnailUploadMatch[1], cors);
+      }
+
+      const thumbnailMatch = url.pathname.match(/^\/thumbnails\/([A-Za-z0-9_-]{1,150})$/);
+      if (thumbnailMatch) {
+        if (request.method !== "GET") return json({ error: "Method not allowed." }, 405, cors, { Allow: "GET, OPTIONS" });
+        return await getThumbnail(request, env, thumbnailMatch[1], cors);
+      }
+
       const captionsMatch = url.pathname.match(/^\/captions\/([A-Za-z0-9_-]{1,150})$/);
       if (captionsMatch) {
         if (request.method !== "GET") return json({ error: "Method not allowed." }, 405, cors, { Allow: "GET, OPTIONS" });
@@ -120,6 +132,61 @@ async function listAdminObjects(request, env, url, cors) {
   }, 200, cors);
 }
 
+
+
+async function uploadThumbnail(request, env, videoId, cors) {
+  const idToken = bearerToken(request);
+  if (!idToken) return json({ error: "Administrator sign-in is required." }, 401, cors);
+  const uid = await authenticatedUid(env, idToken);
+  if (!uid) return json({ error: "Your session is invalid. Please sign in again." }, 401, cors);
+  const profile = await firestoreGet(env, `users/${uid}`, idToken);
+  if (!profile || profile.fields?.role?.stringValue !== "admin" ||
+      profile.fields?.isSuspended?.booleanValue === true) {
+    return json({ error: "Administrator access is required." }, 403, cors);
+  }
+  const video = await firestoreGet(env, `videos/${videoId}`, idToken);
+  if (!video || !isAllowedObjectKey(video.fields?.r2ObjectKey?.stringValue)) {
+    return json({ error: "Lesson not found or not stored in EDC R2." }, 404, cors);
+  }
+  const contentType = request.headers.get("Content-Type") || "";
+  if (contentType !== "image/jpeg") return json({ error: "Thumbnail must be a JPEG image." }, 415, cors);
+  const bytes = new Uint8Array(await request.arrayBuffer());
+  if (!bytes.length || bytes.length > 2 * 1024 * 1024) {
+    return json({ error: "Thumbnail must be no larger than 2 MB." }, 413, cors);
+  }
+  const key = `thumbnails/${videoId}.jpg`;
+  await env.EDC_VIDEOS.put(key, bytes, {
+    httpMetadata: { contentType: "image/jpeg", cacheControl: "private, max-age=300" },
+    customMetadata: { videoId, uploadedBy: uid },
+  });
+  return json({ uploaded: true, thumbnailObjectKey: key }, 200, cors);
+}
+
+async function getThumbnail(request, env, videoId, cors) {
+  const idToken = bearerToken(request);
+  if (!idToken) return json({ error: "Sign in to view lesson previews." }, 401, cors);
+  const uid = await authenticatedUid(env, idToken);
+  if (!uid) return json({ error: "Your session is invalid. Please sign in again." }, 401, cors);
+  const profile = await firestoreGet(env, `users/${uid}`, idToken);
+  if (!profile || profile.fields?.isSuspended?.booleanValue === true) {
+    return json({ error: "This EDC account cannot view lesson previews." }, 403, cors);
+  }
+  const isAdmin = profile.fields?.role?.stringValue === "admin";
+  const video = await firestoreGet(env, `videos/${videoId}`, idToken);
+  if (!video || (video.fields?.isPublished?.booleanValue !== true && !isAdmin)) {
+    return json({ error: "Lesson preview is not available." }, 404, cors);
+  }
+  const key = video.fields?.thumbnailUrl?.stringValue === `r2:thumbnails/${videoId}.jpg`
+    ? `thumbnails/${videoId}.jpg` : null;
+  if (!key) return json({ error: "No thumbnail is available." }, 404, cors);
+  const object = await env.EDC_VIDEOS.get(key);
+  if (!object) return json({ error: "No thumbnail is available." }, 404, cors);
+  const headers = new Headers(cors);
+  headers.set("Content-Type", "image/jpeg");
+  headers.set("Cache-Control", "private, max-age=300");
+  headers.set("X-Content-Type-Options", "nosniff");
+  return new Response(object.body, { status: 200, headers });
+}
 
 async function uploadSubtitle(request, env, videoId, cors) {
   const idToken = bearerToken(request);
@@ -460,7 +527,7 @@ function base64UrlDecode(value) {
 
 function corsHeaders(request, env) {
   const headers = new Headers({
-    "Access-Control-Allow-Methods": "GET, HEAD, POST, OPTIONS",
+    "Access-Control-Allow-Methods": "GET, HEAD, POST, PUT, OPTIONS",
     "Access-Control-Allow-Headers": "Authorization, Content-Type, Range",
     "Access-Control-Expose-Headers": "Accept-Ranges, Content-Length, Content-Range, Content-Type, ETag",
     "Vary": "Origin",
