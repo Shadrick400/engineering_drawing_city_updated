@@ -466,16 +466,19 @@ class _HomeScreenState extends State<HomeScreen> {
                         height: 1.25,
                       ),
                     ),
-                    const SizedBox(height: 6),
-                    Text(
-                      video.description,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        fontSize: 11,
-                        color: AppTheme.textMuted,
+                    if (video.description.trim().isNotEmpty &&
+                        !video.description.toLowerCase().contains('uploaded to edc cloudflare storage')) ...[
+                      const SizedBox(height: 6),
+                      Text(
+                        video.description,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontSize: 11,
+                          color: AppTheme.textMuted,
+                        ),
                       ),
-                    ),
+                    ],
                   ],
                 ),
               ),
@@ -562,7 +565,10 @@ class _HomeScreenState extends State<HomeScreen> {
                   child: ListTile(
                     leading: const Icon(Icons.play_circle_outline, color: AppTheme.primaryBlue),
                     title: Text(video.title, maxLines: 2, overflow: TextOverflow.ellipsis),
-                    subtitle: Text(video.description, maxLines: 2, overflow: TextOverflow.ellipsis),
+                    subtitle: video.description.trim().isEmpty ||
+                            video.description.toLowerCase().contains('uploaded to edc cloudflare storage')
+                        ? null
+                        : Text(video.description, maxLines: 2, overflow: TextOverflow.ellipsis),
                     onTap: () => Navigator.pushNamed(context, '/video-player', arguments: video),
                   ),
                 )),
