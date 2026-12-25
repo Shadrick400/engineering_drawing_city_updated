@@ -151,8 +151,14 @@ async function uploadSubtitle(request, env, videoId, cors) {
     return json({ error: "Subtitle file encoding is invalid." }, 400, cors);
   }
   if (bytes.length === 0 || bytes.length > 1024 * 1024) return json({ error: "Subtitle file must be no larger than 1 MB." }, 413, cors);
-  const text = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
-  if (!/^\\uFEFF?WEBVTT(?:\\s|$)/.test(text.trimStart())) {
+  let text;
+  try {
+    text = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+  } catch (_) {
+    return json({ error: "Subtitle file must use UTF-8 text encoding." }, 400, cors);
+  }
+  const normalizedText = text.replace(/^\\uFEFF/, "").trimStart();
+  if (!normalizedText.startsWith("WEBVTT")) {
     return json({ error: "Please upload a valid WebVTT (.vtt) subtitle file beginning with WEBVTT." }, 400, cors);
   }
 
