@@ -101,12 +101,7 @@ links, not all screen recording or temporary sharing.
 
 ## Current migration status
 
-The app now uses R2 object keys as its only supported video source. The admin
-dashboard no longer asks for YouTube links or manual video metadata entry; it
-synchronizes MP4 objects from the two approved R2 folders into Firestore lesson
-records. Existing Firestore records that contain only YouTube IDs will not appear
-in the student library until their matching MP4 files are uploaded to R2 and
-synchronized.
+The app uses R2 object keys as its only supported video source. The admin dashboard synchronizes MP4 objects from the two approved R2 folders into Firestore lesson records. Legacy video records without an R2 object key are ignored until the matching MP4 files are uploaded to R2 and synchronized.
 
 The Worker and Flutter changes still require deployment/configuration and
 end-to-end validation before R2 sync or playback will work in the live app.
