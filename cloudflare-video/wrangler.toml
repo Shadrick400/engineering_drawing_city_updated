@@ -5,7 +5,8 @@ workers_dev = true
 
 [vars]
 FIREBASE_PROJECT_ID = "engineering-drawing-city-5dd6f"
-ALLOWED_ORIGINS = "http://localhost:8080,http://127.0.0.1:8080"
+FIREBASE_WEB_API_KEY = "AIzaSyChQyBmu2zo7cF3f8J5AiXI6kAA218s1s0"
+ALLOWED_ORIGINS = "http://localhost:5000,http://127.0.0.1:5000,http://localhost:8080,http://127.0.0.1:8080"
 
 [[r2_buckets]]
 binding = "EDC_VIDEOS"
