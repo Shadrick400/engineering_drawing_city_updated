@@ -45,7 +45,7 @@ When an administrator signs in, the app converts legacy subscription date string
 
 ## Video access limitation
 
-Video lesson records are now read from Firestore only by administrators and active subscribers. The player embeds YouTube inside the app, but an **unlisted YouTube video is not DRM-protected**: a subscriber who obtains the video URL can still share it, and screen recording cannot be reliably prevented. Do not advertise unlisted YouTube as complete copy protection. If strict per-user playback control is required later, move premium videos to a private streaming service that supports signed playback URLs and access revocation.
+Video lessons are delivered exclusively from the private Cloudflare R2 bucket through the EDC video-delivery Worker. The Worker validates Firebase Authentication, the user's Firestore profile, subscription status, and the published lesson before issuing a short-lived signed playback URL. Keep the R2 bucket private; do not enable public bucket access or expose permanent object URLs. The Flutter app does not support external video providers or external video links.
 
 ## Firebase Storage billing prerequisite
 
