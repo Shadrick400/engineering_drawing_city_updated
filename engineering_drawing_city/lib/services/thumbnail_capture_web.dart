@@ -11,6 +11,10 @@ Future<Uint8List> captureVideoThumbnail(Uri playbackUrl) async {
     ..preload = 'auto'
     ..muted = true
     ..playsInline = true
+    ..style.position = 'fixed'
+    ..style.left = '-10000px'
+    ..style.width = '1px'
+    ..style.height = '1px'
     ..src = playbackUrl.toString();
   final ready = Completer<void>();
   final failed = Completer<void>();
