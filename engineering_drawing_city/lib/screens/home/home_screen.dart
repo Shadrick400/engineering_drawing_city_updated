@@ -331,7 +331,9 @@ class _HomeScreenState extends State<HomeScreen> {
         StreamBuilder<List<VideoModel>>(
           stream: _firestoreService.getVideos(),
           builder: (context, snapshot) {
-            final videos = snapshot.data ?? _firestoreService.getVideosSync();
+            final videos = (snapshot.data ?? _firestoreService.getVideosSync())
+                .where((video) => video.isPublished && video.r2ObjectKey.trim().isNotEmpty)
+                .toList();
             if (videos.isEmpty) {
               return const Center(child: Text('No videos available'));
             }
@@ -488,7 +490,9 @@ class _HomeScreenState extends State<HomeScreen> {
     return StreamBuilder<List<VideoModel>>(
       stream: _firestoreService.getVideos(),
       builder: (context, snapshot) {
-        final videos = snapshot.data ?? _firestoreService.getVideosSync();
+        final videos = (snapshot.data ?? _firestoreService.getVideosSync())
+                .where((video) => video.isPublished && video.r2ObjectKey.trim().isNotEmpty)
+                .toList();
         final currentUser = _authService.currentUser;
         final canViewVideos = _authService.isAdmin ||
             (currentUser != null &&
