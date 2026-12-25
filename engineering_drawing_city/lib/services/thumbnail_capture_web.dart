@@ -52,7 +52,7 @@ Future<Uint8List> captureVideoThumbnail(Uri playbackUrl) async {
       ..height = outputHeight;
     final context = canvas.getContext('2d') as web.CanvasRenderingContext2D;
     context.drawImage(video, 0, 0, outputWidth.toDouble(), outputHeight.toDouble());
-    final dataUrl = canvas.toDataURL('image/jpeg', 0.84);
+    final dataUrl = canvas.toDataURL('image/jpeg', 0.84.toJS);
     return base64Decode(dataUrl.split(',').last);
   } finally {
     video.pause();
