@@ -4,6 +4,7 @@ class VideoModel {
   final String description;
   final String r2ObjectKey;
   final String thumbnailUrl;
+  final String subtitleObjectKey;
   final String courseId;
   final String category;
   final int order;
@@ -17,6 +18,7 @@ class VideoModel {
     required this.description,
     this.r2ObjectKey = '',
     required this.thumbnailUrl,
+    this.subtitleObjectKey = '',
     this.courseId = '',
     this.category = 'Engineering Drawing',
     required this.order,
@@ -32,6 +34,7 @@ class VideoModel {
       description: data['description'] ?? '',
       r2ObjectKey: data['r2ObjectKey'] ?? '',
       thumbnailUrl: data['thumbnailUrl'] ?? '',
+      subtitleObjectKey: data['subtitleObjectKey'] ?? '',
       courseId: data['courseId'] ?? '',
       category: data['category'] ?? 'Engineering Drawing',
       order: data['order'] ?? 0,
@@ -51,6 +54,7 @@ class VideoModel {
       'description': description,
       'r2ObjectKey': r2ObjectKey,
       'thumbnailUrl': thumbnailUrl,
+      'subtitleObjectKey': subtitleObjectKey,
       'courseId': courseId,
       'category': category,
       'order': order,
