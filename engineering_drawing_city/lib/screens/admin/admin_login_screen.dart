@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:file_picker/file_picker.dart';
 import 'dart:convert';
 
 import 'package:engineering_drawing_city/models/app_settings_model.dart';
@@ -407,27 +408,97 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen>
                 maxLines: 2,
                 overflow: TextOverflow.ellipsis,
               ),
-              trailing: IconButton(
-                tooltip: v.isPublished ? 'Unpublish' : 'Publish',
-                icon: Icon(v.isPublished ? Icons.visibility_outlined : Icons.visibility_off_outlined),
-                onPressed: () async {
-                  try {
-                    await _db.updateVideo(VideoModel(
-                      id: v.id, title: v.title, description: v.description,
-                      r2ObjectKey: v.r2ObjectKey,
-                      thumbnailUrl: v.thumbnailUrl, courseId: v.courseId,
-                      category: v.category, order: v.order,
-                      isPublished: !v.isPublished, createdAt: v.createdAt,
-                      updatedAt: DateTime.now(),
-                    ));
-                  } catch (e) { _message('Could not update video: $e'); }
+              trailing: PopupMenuButton<String>(
+                tooltip: 'Manage lesson',
+                onSelected: (action) {
+                  if (action == 'captions') _uploadSubtitles(v);
+                  if (action == 'publish') _toggleVideoPublished(v);
                 },
+                itemBuilder: (_) => [
+                  PopupMenuItem(
+                    value: 'captions',
+                    child: Row(children: [
+                      const Icon(Icons.closed_caption, size: 20),
+                      const SizedBox(width: 10),
+                      Text(v.subtitleObjectKey.isEmpty ? 'Upload subtitles (.vtt)' : 'Replace subtitles (.vtt)'),
+                    ]),
+                  ),
+                  PopupMenuItem(
+                    value: 'publish',
+                    child: Row(children: [
+                      Icon(v.isPublished ? Icons.visibility_off_outlined : Icons.visibility_outlined, size: 20),
+                      const SizedBox(width: 10),
+                      Text(v.isPublished ? 'Unpublish lesson' : 'Publish lesson'),
+                    ]),
+                  ),
+                ],
               ),
             ),
           )),
       ]));
     },
   );
+
+
+  Future<void> _toggleVideoPublished(VideoModel video) async {
+    try {
+      await _db.updateVideo(VideoModel(
+        id: video.id,
+        title: video.title,
+        description: video.description,
+        r2ObjectKey: video.r2ObjectKey,
+        thumbnailUrl: video.thumbnailUrl,
+        subtitleObjectKey: video.subtitleObjectKey,
+        courseId: video.courseId,
+        category: video.category,
+        order: video.order,
+        isPublished: !video.isPublished,
+        createdAt: video.createdAt,
+        updatedAt: DateTime.now(),
+      ));
+    } catch (e) {
+      _message('Could not update video: $e');
+    }
+  }
+
+  Future<void> _uploadSubtitles(VideoModel video) async {
+    try {
+      final result = await FilePicker.platform.pickFiles(
+        type: FileType.custom,
+        allowedExtensions: ['vtt'],
+        withData: true,
+      );
+      if (result == null || result.files.isEmpty) return;
+      final file = result.files.single;
+      final bytes = file.bytes;
+      if (bytes == null || bytes.isEmpty) {
+        _message('Could not read that subtitle file. Please choose the .vtt file again.');
+        return;
+      }
+      if (!file.name.toLowerCase().endsWith('.vtt')) {
+        _message('Please select a WebVTT (.vtt) subtitle file.');
+        return;
+      }
+      await _r2Library.uploadSubtitle(videoId: video.id, bytes: bytes);
+      await _db.updateVideo(VideoModel(
+        id: video.id,
+        title: video.title,
+        description: video.description,
+        r2ObjectKey: video.r2ObjectKey,
+        thumbnailUrl: video.thumbnailUrl,
+        subtitleObjectKey: 'subtitles/${video.id}.vtt',
+        courseId: video.courseId,
+        category: video.category,
+        order: video.order,
+        isPublished: video.isPublished,
+        createdAt: video.createdAt,
+        updatedAt: DateTime.now(),
+      ));
+      if (mounted) _message('Subtitles uploaded for "${video.title}".');
+    } catch (e) {
+      if (mounted) _message('Subtitle upload failed: $e');
+    }
+  }
 
   Future<void> _syncR2Videos(String category, List<VideoModel> existingVideos) async {
     setState(() => _isSyncingR2 = true);
