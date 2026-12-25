@@ -50,6 +50,18 @@ export default {
         return await listAdminObjects(request, env, url, cors);
       }
 
+      const subtitleUploadMatch = url.pathname.match(/^\/admin\/subtitles\/([A-Za-z0-9_-]{1,150})$/);
+      if (subtitleUploadMatch) {
+        if (request.method !== "PUT") return json({ error: "Method not allowed." }, 405, cors, { Allow: "PUT, OPTIONS" });
+        return await uploadSubtitle(request, env, subtitleUploadMatch[1], cors);
+      }
+
+      const captionsMatch = url.pathname.match(/^\/captions\/([A-Za-z0-9_-]{1,150})$/);
+      if (captionsMatch) {
+        if (request.method !== "GET") return json({ error: "Method not allowed." }, 405, cors, { Allow: "GET, OPTIONS" });
+        return await getCaptions(request, env, captionsMatch[1], cors);
+      }
+
       const playbackMatch = url.pathname.match(/^\/playback\/([A-Za-z0-9_-]{1,150})$/);
       if (playbackMatch) {
         if (request.method !== "POST") return json({ error: "Method not allowed." }, 405, cors, { Allow: "POST, OPTIONS" });
@@ -106,6 +118,82 @@ async function listAdminObjects(request, env, url, cors) {
     truncated: page.truncated,
     cursor: page.truncated ? page.cursor : null,
   }, 200, cors);
+}
+
+
+async function uploadSubtitle(request, env, videoId, cors) {
+  const idToken = bearerToken(request);
+  if (!idToken) return json({ error: "Administrator sign-in is required." }, 401, cors);
+  const uid = await authenticatedUid(env, idToken);
+  if (!uid) return json({ error: "Your session is invalid. Please sign in again." }, 401, cors);
+  const profile = await firestoreGet(env, `users/${uid}`, idToken);
+  if (!profile || profile.fields?.role?.stringValue !== "admin" ||
+      profile.fields?.isSuspended?.booleanValue === true) {
+    return json({ error: "Administrator access is required." }, 403, cors);
+  }
+
+  const video = await firestoreGet(env, `videos/${videoId}`, idToken);
+  if (!video) return json({ error: "Lesson not found." }, 404, cors);
+  const objectKey = video.fields?.r2ObjectKey?.stringValue;
+  if (!isAllowedObjectKey(objectKey)) return json({ error: "Lesson video is not stored in the approved R2 folders." }, 409, cors);
+
+  let body;
+  try { body = await request.json(); } catch (_) { return json({ error: "Invalid upload request." }, 400, cors); }
+  const encoded = body?.contentBase64;
+  if (typeof encoded !== "string" || encoded.length < 4 || encoded.length > 1400000) {
+    return json({ error: "Subtitle file must be no larger than 1 MB." }, 413, cors);
+  }
+  let bytes;
+  try {
+    const binary = atob(encoded);
+    bytes = Uint8Array.from(binary, (character) => character.charCodeAt(0));
+  } catch (_) {
+    return json({ error: "Subtitle file encoding is invalid." }, 400, cors);
+  }
+  if (bytes.length === 0 || bytes.length > 1024 * 1024) return json({ error: "Subtitle file must be no larger than 1 MB." }, 413, cors);
+  const text = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+  if (!/^\\uFEFF?WEBVTT(?:\\s|$)/.test(text.trimStart())) {
+    return json({ error: "Please upload a valid WebVTT (.vtt) subtitle file beginning with WEBVTT." }, 400, cors);
+  }
+
+  const key = `subtitles/${videoId}.vtt`;
+  await env.EDC_VIDEOS.put(key, bytes, {
+    httpMetadata: { contentType: "text/vtt; charset=utf-8", cacheControl: "private, no-store" },
+    customMetadata: { videoId, uploadedBy: uid },
+  });
+  return json({ uploaded: true, subtitleObjectKey: key }, 200, cors);
+}
+
+async function getCaptions(request, env, videoId, cors) {
+  const idToken = bearerToken(request);
+  if (!idToken) return json({ error: "Sign in to load lesson captions." }, 401, cors);
+  const uid = await authenticatedUid(env, idToken);
+  if (!uid) return json({ error: "Your session is invalid. Please sign in again." }, 401, cors);
+  const profile = await firestoreGet(env, `users/${uid}`, idToken);
+  if (!profile || profile.fields?.isSuspended?.booleanValue === true) {
+    return json({ error: "This EDC account cannot access lesson captions." }, 403, cors);
+  }
+  const isAdmin = profile.fields?.role?.stringValue === "admin";
+  const video = await firestoreGet(env, `videos/${videoId}`, idToken);
+  if (!video || (video.fields?.isPublished?.booleanValue !== true && !isAdmin)) {
+    return json({ error: "Lesson captions are not available." }, 404, cors);
+  }
+  if (!isAdmin && !(await findActiveSubscription(env, uid, idToken))) {
+    return json({ error: "An active subscription is required to load captions." }, 403, cors);
+  }
+  const key = video.fields?.subtitleObjectKey?.stringValue;
+  if (key !== `subtitles/${videoId}.vtt`) return json({ error: "No subtitles are available for this lesson." }, 404, cors);
+  const object = await env.EDC_VIDEOS.get(key);
+  if (!object) return json({ error: "No subtitles are available for this lesson." }, 404, cors);
+  return new Response(object.body, {
+    status: 200,
+    headers: new Headers({
+      ...Object.fromEntries(cors.entries()),
+      "Content-Type": "text/vtt; charset=utf-8",
+      "Cache-Control": "private, no-store",
+      "X-Content-Type-Options": "nosniff",
+    }),
+  });
 }
 
 async function createPlaybackUrl(request, env, videoId, cors) {
