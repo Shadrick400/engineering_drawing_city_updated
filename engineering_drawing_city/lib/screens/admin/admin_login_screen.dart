@@ -414,7 +414,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen>
                   try {
                     await _db.updateVideo(VideoModel(
                       id: v.id, title: v.title, description: v.description,
-                      youtubeVideoId: '', r2ObjectKey: v.r2ObjectKey,
+                      r2ObjectKey: v.r2ObjectKey,
                       thumbnailUrl: v.thumbnailUrl, courseId: v.courseId,
                       category: v.category, order: v.order,
                       isPublished: !v.isPublished, createdAt: v.createdAt,
@@ -451,7 +451,6 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen>
           id: id,
           title: title.isEmpty ? 'Untitled video' : title,
           description: 'Video lesson uploaded to EDC Cloudflare storage.',
-          youtubeVideoId: '',
           r2ObjectKey: key,
           thumbnailUrl: '',
           category: category,
