@@ -55,3 +55,7 @@ flutter pub get
 ```bash
 flutter run
 ```
+
+## Video delivery
+
+The application uses private Cloudflare R2 storage as its sole video source. Video lessons are synchronized from the approved R2 folders and played through the authenticated EDC video-delivery Worker.
