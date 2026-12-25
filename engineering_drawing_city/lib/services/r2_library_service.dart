@@ -4,6 +4,51 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:http/http.dart' as http;
 
 class R2LibraryService {
+
+  static final Map<String, Uint8List> _thumbnailCache = {};
+
+  Future<void> uploadThumbnail({required String videoId, required Uint8List bytes}) async {
+    if (!RegExp(r'^[A-Za-z0-9_-]{1,150}$').hasMatch(videoId)) throw ArgumentError('Invalid lesson identifier.');
+    if (bytes.isEmpty || bytes.length > 2 * 1024 * 1024) throw Exception('Thumbnail must be no larger than 2 MB.');
+    final user = FirebaseAuth.instance.currentUser;
+    if (user == null) throw Exception('Sign in with the administrator account first.');
+    final idToken = await user.getIdToken();
+    if (idToken == null || idToken.isEmpty) throw Exception('Your administrator session could not be verified.');
+    final response = await http.put(
+      Uri.parse('${workerBaseUrl}/admin/thumbnails/${videoId}'),
+      headers: {'Authorization': 'Bearer ${idToken}', 'Content-Type': 'image/jpeg'},
+      body: bytes,
+    );
+    if (response.statusCode != 200) {
+      var message = 'Thumbnail upload failed.';
+      try {
+        final payload = jsonDecode(response.body);
+        if (payload is Map && payload['error'] is String) message = payload['error'] as String;
+      } catch (_) {}
+      throw Exception(message);
+    }
+    _thumbnailCache.remove(videoId);
+  }
+
+  Future<Uint8List?> loadThumbnail(String videoId) async {
+    final cached = _thumbnailCache[videoId];
+    if (cached != null) return cached;
+    final user = FirebaseAuth.instance.currentUser;
+    if (user == null) return null;
+    final idToken = await user.getIdToken();
+    if (idToken == null || idToken.isEmpty) return null;
+    final response = await http.get(
+      Uri.parse('${workerBaseUrl}/thumbnails/${videoId}'),
+      headers: {'Authorization': 'Bearer ${idToken}'},
+    );
+    if (response.statusCode == 404) return null;
+    if (response.statusCode != 200) throw Exception('Thumbnail could not be loaded. HTTP ${response.statusCode}');
+    final bytes = response.bodyBytes;
+    _thumbnailCache[videoId] = bytes;
+    return bytes;
+  }
+
+
   static const String workerBaseUrl = 'https://edc-video-delivery.siameshadrick2468.workers.dev';
 
   Future<void> uploadSubtitle({required String videoId, required Uint8List bytes}) async {

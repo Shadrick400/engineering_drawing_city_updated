@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:engineering_drawing_city/models/video_model.dart';
 import 'package:engineering_drawing_city/services/firebase_service.dart';
 import 'package:engineering_drawing_city/theme/app_theme.dart';
+import 'package:engineering_drawing_city/widgets/r2_thumbnail_image.dart';
 
 class CoursesScreen extends StatefulWidget {
   static const String routeName = '/courses';
@@ -234,27 +235,17 @@ class _VideoCard extends StatelessWidget {
               child: Stack(
                 fit: StackFit.expand,
                 children: [
-                  if (thumbnailUrl.isNotEmpty)
+                  if (thumbnailUrl.startsWith('r2:thumbnails/'))
+                    R2ThumbnailImage(videoId: video.id)
+                  else if (thumbnailUrl.isNotEmpty)
                     Image.network(
-                    thumbnailUrl,
-                    fit: BoxFit.cover,
-                    loadingBuilder: (context, child, progress) {
-                      if (progress == null) return child;
-                      return const ColoredBox(
+                      thumbnailUrl,
+                      fit: BoxFit.cover,
+                      errorBuilder: (_, __, ___) => const ColoredBox(
                         color: AppTheme.darkNavy,
-                        child: Center(
-                          child: CircularProgressIndicator(
-                            color: AppTheme.accentCyan,
-                            strokeWidth: 2,
-                          ),
-                        ),
-                      );
-                    },
-                    errorBuilder: (_, __, ___) => const ColoredBox(
-                      color: AppTheme.darkNavy,
-                      child: Center(child: Icon(Icons.ondemand_video, color: Colors.white70, size: 42)),
-                    ),
-                  )
+                        child: Center(child: Icon(Icons.ondemand_video, color: Colors.white70, size: 42)),
+                      ),
+                    )
                   else
                     const ColoredBox(
                       color: AppTheme.darkNavy,
