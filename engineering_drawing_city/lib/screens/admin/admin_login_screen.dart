@@ -411,10 +411,19 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen>
               trailing: PopupMenuButton<String>(
                 tooltip: 'Manage lesson',
                 onSelected: (action) {
+                  if (action == 'edit') _editVideoDetails(v);
                   if (action == 'captions') _uploadSubtitles(v);
                   if (action == 'publish') _toggleVideoPublished(v);
                 },
                 itemBuilder: (_) => [
+                  const PopupMenuItem(
+                    value: 'edit',
+                    child: Row(children: [
+                      Icon(Icons.edit_outlined, size: 20),
+                      SizedBox(width: 10),
+                      Text('Edit title and description'),
+                    ]),
+                  ),
                   PopupMenuItem(
                     value: 'captions',
                     child: Row(children: [
@@ -439,6 +448,93 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen>
     },
   );
 
+
+  Future<void> _editVideoDetails(VideoModel video) async {
+    final titleController = TextEditingController(text: video.title);
+    final descriptionController = TextEditingController(text: video.description);
+    final formKey = GlobalKey<FormState>();
+
+    try {
+      final saved = await showDialog<bool>(
+        context: context,
+        builder: (dialogContext) => AlertDialog(
+          title: const Text('Edit lesson details'),
+          content: SizedBox(
+            width: 460,
+            child: Form(
+              key: formKey,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  TextFormField(
+                    controller: titleController,
+                    decoration: const InputDecoration(
+                      labelText: 'Video title',
+                      hintText: 'e.g. Introduction to AutoCAD',
+                      border: OutlineInputBorder(),
+                    ),
+                    maxLength: 100,
+                    validator: (value) => value == null || value.trim().isEmpty
+                        ? 'Enter a lesson title.'
+                        : null,
+                  ),
+                  const SizedBox(height: 12),
+                  TextFormField(
+                    controller: descriptionController,
+                    decoration: const InputDecoration(
+                      labelText: 'Subtitle / description',
+                      hintText: 'A short explanation shown below the video title',
+                      border: OutlineInputBorder(),
+                      alignLabelWithHint: true,
+                    ),
+                    minLines: 3,
+                    maxLines: 5,
+                    maxLength: 240,
+                  ),
+                ],
+              ),
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext, false),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: () {
+                if (formKey.currentState?.validate() ?? false) {
+                  Navigator.pop(dialogContext, true);
+                }
+              },
+              child: const Text('Save changes'),
+            ),
+          ],
+        ),
+      );
+
+      if (saved != true) return;
+      await _db.updateVideo(VideoModel(
+        id: video.id,
+        title: titleController.text.trim(),
+        description: descriptionController.text.trim(),
+        r2ObjectKey: video.r2ObjectKey,
+        thumbnailUrl: video.thumbnailUrl,
+        subtitleObjectKey: video.subtitleObjectKey,
+        courseId: video.courseId,
+        category: video.category,
+        order: video.order,
+        isPublished: video.isPublished,
+        createdAt: video.createdAt,
+        updatedAt: DateTime.now(),
+      ));
+      if (mounted) _message('Lesson details updated.');
+    } catch (e) {
+      if (mounted) _message('Could not update lesson details: $e');
+    } finally {
+      titleController.dispose();
+      descriptionController.dispose();
+    }
+  }
 
   Future<void> _toggleVideoPublished(VideoModel video) async {
     try {
