@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:youtube_player_flutter/youtube_player_flutter.dart';
 
 import 'package:engineering_drawing_city/models/app_settings_model.dart';
 import 'package:engineering_drawing_city/models/payment_model.dart';
