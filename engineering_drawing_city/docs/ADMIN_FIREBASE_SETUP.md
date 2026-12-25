@@ -45,7 +45,7 @@ When an administrator signs in, the app converts legacy subscription date string
 
 ## Video access limitation
 
-Video lessons are delivered exclusively from the private Cloudflare R2 bucket through the EDC video-delivery Worker. The Worker validates Firebase Authentication, the user's Firestore profile, subscription status, and the published lesson before issuing a short-lived signed playback URL. Keep the R2 bucket private; do not enable public bucket access or expose permanent object URLs. The Flutter app does not support external video providers or external video links.
+Video lessons are delivered exclusively from the private Cloudflare R2 bucket through the EDC video-delivery Worker. The Worker validates Firebase Authentication, the user's Firestore profile, subscription status, and the published lesson before issuing a short-lived signed playback URL. Keep the R2 bucket private; do not enable public bucket access or expose permanent object URLs. The Flutter app does not support external video providers or external video links. R2 is the only configured video delivery source.
 
 ## Firebase Storage billing prerequisite
 
