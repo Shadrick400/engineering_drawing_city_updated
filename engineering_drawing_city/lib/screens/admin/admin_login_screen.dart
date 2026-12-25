@@ -9,6 +9,9 @@ import 'package:engineering_drawing_city/models/user_model.dart';
 import 'package:engineering_drawing_city/models/video_model.dart';
 import 'package:engineering_drawing_city/services/firebase_service.dart';
 import 'package:engineering_drawing_city/services/r2_library_service.dart';
+import 'package:engineering_drawing_city/services/video_delivery_service.dart';
+import 'package:engineering_drawing_city/services/thumbnail_capture_stub.dart'
+    if (dart.library.js_interop) 'package:engineering_drawing_city/services/thumbnail_capture_web.dart';
 import 'package:engineering_drawing_city/theme/app_theme.dart';
 
 class AdminLoginScreen extends StatefulWidget {
@@ -204,6 +207,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen>
   final FirestoreService _db = FirestoreService();
   final AuthService _auth = AuthService();
   final R2LibraryService _r2Library = R2LibraryService();
+  final VideoDeliveryService _videoDelivery = VideoDeliveryService();
   bool _isSyncingR2 = false;
 
   @override
@@ -413,9 +417,18 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen>
                 onSelected: (action) {
                   if (action == 'edit') _editVideoDetails(v);
                   if (action == 'captions') _uploadSubtitles(v);
+                  if (action == 'thumbnail') _generateThumbnail(v);
                   if (action == 'publish') _toggleVideoPublished(v);
                 },
                 itemBuilder: (_) => [
+                  const PopupMenuItem(
+                    value: 'thumbnail',
+                    child: Row(children: [
+                      Icon(Icons.image_outlined, size: 20),
+                      SizedBox(width: 10),
+                      Text('Generate preview thumbnail'),
+                    ]),
+                  ),
                   const PopupMenuItem(
                     value: 'edit',
                     child: Row(children: [
@@ -554,6 +567,33 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen>
       ));
     } catch (e) {
       _message('Could not update video: $e');
+    }
+  }
+
+
+  Future<void> _generateThumbnail(VideoModel video) async {
+    try {
+      _message('Generating a preview image from "' + video.title + '"…');
+      final playbackUrl = await _videoDelivery.createPlaybackUrl(video.id);
+      final bytes = await captureVideoThumbnail(playbackUrl);
+      await _r2Library.uploadThumbnail(videoId: video.id, bytes: bytes);
+      await _db.updateVideo(VideoModel(
+        id: video.id,
+        title: video.title,
+        description: video.description,
+        r2ObjectKey: video.r2ObjectKey,
+        thumbnailUrl: 'r2:thumbnails/' + video.id + '.jpg',
+        subtitleObjectKey: video.subtitleObjectKey,
+        courseId: video.courseId,
+        category: video.category,
+        order: video.order,
+        isPublished: video.isPublished,
+        createdAt: video.createdAt,
+        updatedAt: DateTime.now(),
+      ));
+      if (mounted) _message('Preview thumbnail generated for "' + video.title + '".');
+    } catch (e) {
+      if (mounted) _message('Thumbnail generation failed: ' + e.toString().replaceFirst('Exception: ', ''));
     }
   }
 
