@@ -55,3 +55,7 @@ flutter pub get
 ```bash
 flutter run
 ```
+
+## Video delivery
+
+The application uses private Cloudflare R2 storage as its sole video source. Its Flutter dependency manifest and lockfile no longer include the retired external player package. Video lessons are synchronized from the approved R2 folders and played through the authenticated EDC video-delivery Worker.

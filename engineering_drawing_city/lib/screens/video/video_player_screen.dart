@@ -1,18 +1,16 @@
 import 'dart:async';
+
 import 'package:flutter/material.dart';
-import 'package:youtube_player_flutter/youtube_player_flutter.dart';
 
 import 'package:engineering_drawing_city/models/video_model.dart';
 import 'package:engineering_drawing_city/services/firebase_service.dart';
 import 'package:engineering_drawing_city/theme/app_theme.dart';
+import 'package:engineering_drawing_city/widgets/r2_video_player.dart';
 
 class VideoPlayerScreen extends StatefulWidget {
   final VideoModel video;
 
-  const VideoPlayerScreen({
-    super.key,
-    required this.video,
-  });
+  const VideoPlayerScreen({super.key, required this.video});
 
   static const String routeName = '/video-player';
 
@@ -25,41 +23,36 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen> {
   final FirestoreService _firestoreService = FirestoreService();
   final AuthService _authService = AuthService();
 
-  bool _isCompleted = false;
-  final Set<String> _completedLessonIds = {};
-  late YoutubePlayerController _youtubeController;
   StreamSubscription? _subscriptionUpdates;
   Timer? _subscriptionExpiryTimer;
+  bool _isCompleted = false;
+  final Set<String> _completedLessonIds = {};
 
   @override
   void initState() {
     super.initState();
-    final signedInUser = _authService.currentUser;
-    if (signedInUser != null && signedInUser.role != 'admin') {
-      _subscriptionUpdates = _firestoreService.getSubscription(signedInUser.uid).listen((subscription) {
-        _subscriptionExpiryTimer?.cancel();
-        if (subscription != null) {
-          final remaining = subscription.expiryDate.difference(DateTime.now());
-          if (remaining > Duration.zero) {
-            _subscriptionExpiryTimer = Timer(remaining, () {
-              if (!mounted) return;
-              _youtubeController.pause();
-              setState(() {});
-            });
-          }
-        }
-        if (mounted) setState(() {});
-      });
-    }
     _currentVideo = widget.video;
-    _youtubeController = YoutubePlayerController(
-      initialVideoId: _currentVideo.youtubeVideoId,
-      flags: const YoutubePlayerFlags(
-        autoPlay: true,
-        mute: false,
-        enableCaption: true,
-      ),
-    );
+    _watchSubscription();
+  }
+
+  void _watchSubscription() {
+    final user = _authService.currentUser;
+    if (user == null || user.role == 'admin') return;
+
+    _subscriptionUpdates =
+        _firestoreService.getSubscription(user.uid).listen((subscription) {
+      _subscriptionExpiryTimer?.cancel();
+      if (subscription != null) {
+        final remaining = subscription.expiryDate.difference(DateTime.now());
+        if (remaining > Duration.zero) {
+          _subscriptionExpiryTimer = Timer(remaining, () {
+            if (!mounted) return;
+            setState(() {});
+          });
+        }
+      }
+      if (mounted) setState(() {});
+    });
   }
 
   bool _checkSubscription() {
@@ -69,230 +62,209 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen> {
         _firestoreService.hasActiveSubscription(user.uid);
   }
 
-  void _switchVideo(VideoModel newVideo) {
-    setState(() {
-      _currentVideo = newVideo;
-      _isCompleted = _completedLessonIds.contains(newVideo.id);
-    });
-    _youtubeController.load(newVideo.youtubeVideoId);
-  }
-
   List<VideoModel> get _categoryPlaylist {
     final category = _currentVideo.category.trim().toLowerCase();
-    return _firestoreService.getVideosSync()
-        .where((video) => video.category.trim().toLowerCase() == category)
+    return _firestoreService
+        .getVideosSync()
+        .where((video) =>
+            video.isPublished &&
+            video.category.trim().toLowerCase() == category &&
+            video.r2ObjectKey.trim().isNotEmpty)
         .toList()
       ..sort((a, b) {
-        final titleOrder = a.title.toLowerCase().compareTo(b.title.toLowerCase());
+        final titleOrder =
+            a.title.toLowerCase().compareTo(b.title.toLowerCase());
         if (titleOrder != 0) return titleOrder;
         return a.description.toLowerCase().compareTo(b.description.toLowerCase());
       });
   }
 
-  void _navigateToPrevious() {
-    final playlist = _categoryPlaylist;
-    final currentIndex = playlist.indexWhere((v) => v.id == _currentVideo.id);
-    if (currentIndex > 0) {
-      _switchVideo(playlist[currentIndex - 1]);
+  void _switchVideo(VideoModel video) {
+    if (video.r2ObjectKey.trim().isEmpty) {
+      _showMessage('This lesson has no Cloudflare R2 video file.');
+      return;
+    }
+    setState(() {
+      _currentVideo = video;
+      _isCompleted = _completedLessonIds.contains(video.id);
+    });
+  }
+
+  void _navigateToPrevious(List<VideoModel> playlist) {
+    final index = playlist.indexWhere((video) => video.id == _currentVideo.id);
+    if (index > 0) {
+      _switchVideo(playlist[index - 1]);
     } else {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('This is the first video in this section.')),
-      );
+      _showMessage('This is the first video in this section.');
     }
   }
 
-  void _navigateToNext() {
-    final playlist = _categoryPlaylist;
-    final currentIndex = playlist.indexWhere((v) => v.id == _currentVideo.id);
-    if (currentIndex >= 0 && currentIndex < playlist.length - 1) {
-      _switchVideo(playlist[currentIndex + 1]);
+  void _navigateToNext(List<VideoModel> playlist) {
+    final index = playlist.indexWhere((video) => video.id == _currentVideo.id);
+    if (index >= 0 && index < playlist.length - 1) {
+      _switchVideo(playlist[index + 1]);
     } else {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('You have reached the end of this video section.')),
-      );
+      _showMessage('You have reached the end of this video section.');
     }
+  }
+
+  Widget _playerMessage(String title, String message, IconData icon) {
+    return AspectRatio(
+      aspectRatio: 16 / 9,
+      child: Container(
+        decoration: BoxDecoration(
+          color: AppTheme.darkNavy,
+          borderRadius: BorderRadius.circular(14),
+        ),
+        padding: const EdgeInsets.all(24),
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Icon(icon, size: 46, color: AppTheme.accentGold),
+            const SizedBox(height: 12),
+            Text(
+              title,
+              style: const TextStyle(
+                color: Colors.white,
+                fontSize: 20,
+                fontWeight: FontWeight.bold,
+              ),
+              textAlign: TextAlign.center,
+            ),
+            const SizedBox(height: 8),
+            Text(
+              message,
+              style: const TextStyle(color: Colors.white70),
+              textAlign: TextAlign.center,
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  void _showMessage(String message) {
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text(message)));
   }
 
   @override
   void dispose() {
     _subscriptionUpdates?.cancel();
     _subscriptionExpiryTimer?.cancel();
-    _youtubeController.dispose();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
-    final isSubscribed = _checkSubscription();
     final playlist = _categoryPlaylist;
+    final isSubscribed = _checkSubscription();
 
     return Scaffold(
       backgroundColor: const Color(0xFFF4F7FB),
       appBar: AppBar(
-        title: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
+        titleSpacing: 0,
+        title: Row(
           children: [
-            Text(
-              _currentVideo.title,
-              style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-            ),
-            Text(
-              _currentVideo.category,
-              style: const TextStyle(fontSize: 11, color: AppTheme.accentCyan),
+            Expanded(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    _currentVideo.title,
+                    maxLines: 1,
+                    softWrap: false,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(fontSize: 15, fontWeight: FontWeight.bold),
+                  ),
+                  Text(
+                    _currentVideo.category,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(fontSize: 11, color: AppTheme.accentCyan),
+                  ),
+                ],
+              ),
             ),
           ],
         ),
         actions: [
           IconButton(
-            tooltip: 'Video Section Playlist',
+            tooltip: 'Video section playlist',
             icon: const Icon(Icons.playlist_play),
-            onPressed: () => _showPlaylistDrawer(context, playlist),
+            onPressed: () => _showPlaylistSheet(playlist),
           ),
         ],
       ),
       body: Center(
         child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 1050),
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 20),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                // Video Screen Area
-                _buildVideoPlayerFrame(isSubscribed),
-                const SizedBox(height: 18),
-
-                // Controls and Navigation Bar
-                _buildNavigationRow(playlist),
-                const SizedBox(height: 20),
-
-                // Lesson Information & Metadata
-                _buildLessonDetailsCard(),
-                const SizedBox(height: 24),
-
-                // Course Playlist Module
-                _buildCoursePlaylistSection(playlist),
-              ],
-            ),
+          constraints: const BoxConstraints(maxWidth: 1120),
+          child: ListView(
+            padding: const EdgeInsets.fromLTRB(16, 16, 16, 28),
+            children: [
+              _buildVideoPlayer(isSubscribed),
+              const SizedBox(height: 16),
+              _buildNavigationRow(playlist),
+              const SizedBox(height: 18),
+              _buildLessonDetails(),
+              const SizedBox(height: 22),
+              _buildPlaylistSection(playlist),
+            ],
           ),
         ),
       ),
     );
   }
 
-  Widget _buildVideoPlayerFrame(bool isSubscribed) {
+  Widget _buildVideoPlayer(bool isSubscribed) {
     if (!isSubscribed) {
-      return Container(
-        height: 380,
-        decoration: BoxDecoration(
-          color: AppTheme.darkNavy,
-          borderRadius: BorderRadius.circular(16),
-        ),
-        child: Center(
-          child: Padding(
-            padding: const EdgeInsets.all(28),
-            child: Column(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                const Icon(Icons.lock_outline, size: 48, color: AppTheme.accentGold),
-                const SizedBox(height: 16),
-                const Text(
-                  'Premium Video Lesson',
-                  style: TextStyle(color: Colors.white, fontSize: 20, fontWeight: FontWeight.bold),
-                ),
-                const SizedBox(height: 8),
-                const Text(
-                  'An active student subscription is required to watch this lesson.',
-                  textAlign: TextAlign.center,
-                  style: TextStyle(color: Colors.white70, fontSize: 13),
-                ),
-                const SizedBox(height: 20),
-                ElevatedButton.icon(
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: AppTheme.accentGold,
-                    foregroundColor: AppTheme.darkNavy,
-                    padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 14),
-                  ),
-                  icon: const Icon(Icons.workspace_premium),
-                  label: const Text('View Subscription Options'),
-                  onPressed: () => Navigator.pushNamed(context, '/profile'),
-                ),
-              ],
+      return AspectRatio(
+        aspectRatio: 16 / 9,
+        child: Container(
+          decoration: BoxDecoration(color: AppTheme.darkNavy, borderRadius: BorderRadius.circular(14)),
+          padding: const EdgeInsets.all(24),
+          child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
+            const Icon(Icons.lock_outline, size: 46, color: AppTheme.accentGold),
+            const SizedBox(height: 12),
+            const Text('Premium Video Lesson', style: TextStyle(color: Colors.white, fontSize: 20, fontWeight: FontWeight.bold)),
+            const SizedBox(height: 8),
+            const Text('An active student subscription is required to watch this lesson.', textAlign: TextAlign.center, style: TextStyle(color: Colors.white70)),
+            const SizedBox(height: 16),
+            ElevatedButton.icon(
+              onPressed: () => Navigator.pushNamed(context, '/profile'),
+              icon: const Icon(Icons.workspace_premium),
+              label: const Text('View Subscription Options'),
             ),
-          ),
+          ]),
         ),
       );
     }
-
-    return ClipRRect(
-      borderRadius: BorderRadius.circular(16),
-      child: YoutubePlayerBuilder(
-        player: YoutubePlayer(
-          controller: _youtubeController,
-          showVideoProgressIndicator: true,
-          progressIndicatorColor: AppTheme.accentCyan,
-          progressColors: const ProgressBarColors(
-            playedColor: AppTheme.accentCyan,
-            handleColor: AppTheme.accentGold,
-          ),
-          thumbnail: _currentVideo.thumbnailUrl.trim().isNotEmpty
-              ? Image.network(
-                  _currentVideo.thumbnailUrl,
-                  fit: BoxFit.cover,
-                  errorBuilder: (context, error, stackTrace) =>
-                      const ColoredBox(color: AppTheme.darkNavy),
-                )
-              : null,
-        ),
-        builder: (context, player) => AspectRatio(
-          aspectRatio: 16 / 9,
-          child: player,
-        ),
-      ),
-    );
+    if (_currentVideo.r2ObjectKey.trim().isEmpty) {
+      return _playerMessage('Video not available', 'This lesson has not been synced from the private Cloudflare R2 library.', Icons.cloud_off);
+    }
+    return R2VideoPlayer(key: ValueKey('r2-${_currentVideo.id}'), videoId: _currentVideo.id);
   }
 
   Widget _buildNavigationRow(List<VideoModel> playlist) {
-    final currentIndex = playlist.indexWhere((v) => v.id == _currentVideo.id);
+    final index = playlist.indexWhere((video) => video.id == _currentVideo.id);
+    final previousEnabled = index > 0;
+    final nextEnabled = index >= 0 && index < playlist.length - 1;
 
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final isNarrow = constraints.maxWidth < 550;
-
-        final prevButton = OutlinedButton.icon(
-          style: OutlinedButton.styleFrom(
-            padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 12),
-          ),
-          icon: const Icon(Icons.arrow_back, size: 16),
-          label: const Text('Previous', style: TextStyle(fontSize: 12)),
-          onPressed: currentIndex > 0 ? _navigateToPrevious : null,
-        );
-
-        final nextButton = OutlinedButton.icon(
-          style: OutlinedButton.styleFrom(
-            padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 12),
-          ),
-          icon: const Icon(Icons.arrow_forward, size: 16),
-          label: const Text('Next Lesson', style: TextStyle(fontSize: 12)),
-          onPressed: currentIndex < playlist.length - 1 ? _navigateToNext : null,
-        );
-
-        final markDoneButton = ElevatedButton.icon(
-          style: ElevatedButton.styleFrom(
-            backgroundColor:
-                _isCompleted ? AppTheme.successGreen : AppTheme.primaryBlue,
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-          ),
-          icon: Icon(
-            _isCompleted ? Icons.check_circle : Icons.check_circle_outline,
-            size: 18,
-          ),
-          label: Text(
-            _isCompleted ? 'Completed' : 'Mark Done',
-            style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold),
-          ),
+    return Wrap(
+      alignment: WrapAlignment.spaceBetween,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      spacing: 10,
+      runSpacing: 10,
+      children: [
+        OutlinedButton.icon(
+          onPressed:
+              previousEnabled ? () => _navigateToPrevious(playlist) : null,
+          icon: const Icon(Icons.skip_previous),
+          label: const Text('Previous'),
+        ),
+        ElevatedButton.icon(
           onPressed: () {
             setState(() {
               _isCompleted = !_isCompleted;
@@ -303,211 +275,154 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen> {
               }
             });
           },
-        );
-
-        if (isNarrow) {
-          return Column(
-            children: [
-              Row(
-                children: [
-                  Expanded(child: prevButton),
-                  const SizedBox(width: 10),
-                  Expanded(child: nextButton),
-                ],
-              ),
-              const SizedBox(height: 10),
-              SizedBox(
-                width: double.infinity,
-                child: markDoneButton,
-              ),
-            ],
-          );
-        }
-
-        return Row(
-          children: [
-            Expanded(child: prevButton),
-            const SizedBox(width: 12),
-            markDoneButton,
-            const SizedBox(width: 12),
-            Expanded(child: nextButton),
-          ],
-        );
-      },
+          style: ElevatedButton.styleFrom(
+            backgroundColor:
+                _isCompleted ? AppTheme.successGreen : AppTheme.primaryBlue,
+          ),
+          icon: Icon(_isCompleted ? Icons.check_circle : Icons.check_circle_outline),
+          label: Text(_isCompleted ? 'Completed' : 'Mark complete'),
+        ),
+        OutlinedButton.icon(
+          onPressed: nextEnabled ? () => _navigateToNext(playlist) : null,
+          icon: const Icon(Icons.skip_next),
+          label: const Text('Next video'),
+        ),
+      ],
     );
   }
 
-  Widget _buildLessonDetailsCard() {
+  Widget _buildLessonDetails() {
     return Card(
-      elevation: 2,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+      elevation: 1,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
       child: Padding(
-        padding: const EdgeInsets.all(20.0),
+        padding: const EdgeInsets.all(18),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Container(
-              margin: const EdgeInsets.only(bottom: 12),
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-              decoration: BoxDecoration(
-                color: const Color(0xFFFEF2F2),
-                borderRadius: BorderRadius.circular(8),
-                border: Border.all(color: const Color(0xFFFECACA)),
-              ),
-              child: const Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Icon(Icons.shield_outlined, size: 14, color: AppTheme.errorRed),
-                  SizedBox(width: 6),
-                  Flexible(
-                    child: Text(
-                      '🔒 In-App Streaming Only • Downloads Disabled',
-                      style: TextStyle(
-                          fontSize: 10,
-                          fontWeight: FontWeight.bold,
-                          color: AppTheme.errorRed),
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  ),
-                ],
-              ),
-            ),
             Row(
               children: [
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                  decoration: BoxDecoration(
-                    color: AppTheme.primaryBlue.withOpacity(0.1),
-                    borderRadius: BorderRadius.circular(8),
-                  ),
+                const Icon(Icons.ondemand_video,
+                    color: AppTheme.primaryBlue, size: 18),
+                const SizedBox(width: 8),
+                Expanded(
                   child: Text(
-                    'VIDEO LESSON',
+                    _currentVideo.category.toUpperCase(),
                     style: const TextStyle(
                       color: AppTheme.primaryBlue,
-                      fontWeight: FontWeight.bold,
                       fontSize: 11,
+                      fontWeight: FontWeight.bold,
                     ),
                   ),
                 ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: Text(
-                    _currentVideo.category,
-                    style: const TextStyle(
-                      color: AppTheme.textMuted,
-                      fontSize: 12,
-                      fontWeight: FontWeight.w600,
-                    ),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
+                const Text(
+                  'VIDEO LESSON',
+                  style: TextStyle(
+                    color: AppTheme.textMuted,
+                    fontSize: 10,
+                    fontWeight: FontWeight.bold,
                   ),
                 ),
               ],
             ),
-            const SizedBox(height: 12),
+            const SizedBox(height: 10),
             Text(
               _currentVideo.title,
               style: const TextStyle(
-                fontSize: 18,
+                fontSize: 19,
                 fontWeight: FontWeight.bold,
                 color: AppTheme.darkNavy,
               ),
             ),
-            const SizedBox(height: 8),
-            Text(
-              _currentVideo.description,
-              style: const TextStyle(fontSize: 14, color: Colors.black87, height: 1.4),
-            ),
+            if (_currentVideo.description.trim().isNotEmpty) ...[
+              const SizedBox(height: 8),
+              Text(
+                _currentVideo.description,
+                style: const TextStyle(
+                  fontSize: 14,
+                  color: Colors.black87,
+                  height: 1.45,
+                ),
+              ),
+            ],
           ],
         ),
       ),
     );
   }
 
-  Widget _buildCoursePlaylistSection(List<VideoModel> playlist) {
+  Widget _buildPlaylistSection(List<VideoModel> playlist) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
-            Text(
-              'Course Lessons (${playlist.length})',
-              style: const TextStyle(
-                fontSize: 16,
-                fontWeight: FontWeight.bold,
-                color: AppTheme.darkNavy,
+            const Expanded(
+              child: Text(
+                'Up next',
+                style: TextStyle(
+                  fontSize: 18,
+                  fontWeight: FontWeight.bold,
+                  color: AppTheme.darkNavy,
+                ),
               ),
             ),
             Text(
-              '${_completedLessonIds.length}/${playlist.length} Completed',
-              style: const TextStyle(fontSize: 12, color: AppTheme.primaryBlue, fontWeight: FontWeight.bold),
+              '${_completedLessonIds.length}/${playlist.length} completed',
+              style: const TextStyle(
+                color: AppTheme.primaryBlue,
+                fontSize: 12,
+                fontWeight: FontWeight.bold,
+              ),
             ),
           ],
         ),
-        const SizedBox(height: 12),
+        const SizedBox(height: 10),
         Card(
-          elevation: 2,
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+          clipBehavior: Clip.antiAlias,
           child: ListView.separated(
             shrinkWrap: true,
             physics: const NeverScrollableScrollPhysics(),
             itemCount: playlist.length,
-            separatorBuilder: (c, i) => const Divider(height: 1),
+            separatorBuilder: (_, __) => const Divider(height: 1),
             itemBuilder: (context, index) {
               final item = playlist[index];
               final isCurrent = item.id == _currentVideo.id;
               final isDone = _completedLessonIds.contains(item.id);
-
               return ListTile(
-                tileColor: isCurrent ? AppTheme.accentCyanLight.withOpacity(0.5) : null,
-                leading: Container(
-                  width: 32,
-                  height: 32,
-                  decoration: BoxDecoration(
-                    color: isCurrent
-                        ? AppTheme.primaryBlue
-                        : isDone
-                            ? AppTheme.successGreen
-                            : Colors.grey[200],
-                    shape: BoxShape.circle,
-                  ),
-                  child: Center(
-                    child: Icon(
-                      isDone
-                          ? Icons.check
-                          : isCurrent
-                              ? Icons.play_arrow
-                              : Icons.ondemand_video,
-                      size: 16,
-                      color: isCurrent || isDone ? Colors.white : Colors.grey[600],
-                    ),
+                selected: isCurrent,
+                selectedTileColor: AppTheme.accentCyanLight.withOpacity(0.35),
+                leading: ClipRRect(
+                  borderRadius: BorderRadius.circular(6),
+                  child: SizedBox(
+                    width: 92,
+                    height: 56,
+                    child: _thumbnail(item),
                   ),
                 ),
                 title: Text(
                   item.title,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
                   style: TextStyle(
                     fontSize: 13,
                     fontWeight: isCurrent ? FontWeight.bold : FontWeight.w500,
-                    color: isCurrent ? AppTheme.primaryBlue : AppTheme.darkNavy,
                   ),
                 ),
                 subtitle: Text(
                   item.description,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(fontSize: 11, color: AppTheme.textMuted),
+                  style: const TextStyle(fontSize: 11),
                 ),
-                trailing: isCurrent
-                    ? const Text(
-                        'PLAYING',
-                        style: TextStyle(
-                          fontSize: 10,
-                          fontWeight: FontWeight.bold,
-                          color: AppTheme.primaryBlue,
-                        ),
-                      )
-                    : null,
+                trailing: Icon(
+                  isDone
+                      ? Icons.check_circle
+                      : isCurrent
+                          ? Icons.equalizer
+                          : Icons.play_circle_outline,
+                  color: isDone ? AppTheme.successGreen : AppTheme.primaryBlue,
+                ),
                 onTap: () => _switchVideo(item),
               );
             },
@@ -517,37 +432,98 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen> {
     );
   }
 
-  void _showPlaylistDrawer(BuildContext context, List<VideoModel> playlist) {
-    showModalBottomSheet(
+  Widget _thumbnail(VideoModel video) {
+    final url = video.thumbnailUrl.trim();
+    if (url.isEmpty) {
+      return const ColoredBox(
+        color: AppTheme.darkNavy,
+        child: Icon(Icons.play_circle_fill, color: Colors.white, size: 30),
+      );
+    }
+    return Image.network(
+      url,
+      fit: BoxFit.cover,
+      errorBuilder: (_, __, ___) => const ColoredBox(
+        color: AppTheme.darkNavy,
+        child: Icon(Icons.play_circle_fill, color: Colors.white, size: 30),
+      ),
+    );
+  }
+
+  void _showPlaylistSheet(List<VideoModel> playlist) {
+    showModalBottomSheet<void>(
       context: context,
+      isScrollControlled: true,
+      isDismissible: true,
+      enableDrag: true,
+      useRootNavigator: true,
+      useSafeArea: true,
+      backgroundColor: const Color(0xFFF4F7FB),
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
       ),
-      builder: (ctx) => Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 20),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
+      builder: (sheetContext) => DraggableScrollableSheet(
+        expand: false,
+        initialChildSize: 0.72,
+        minChildSize: 0.35,
+        maxChildSize: 0.95,
+        builder: (context, scrollController) => Column(
           children: [
-            const Text(
-              'Select Lesson to Watch',
-              style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(18, 14, 8, 10),
+              child: Row(
+                children: [
+                  const Expanded(
+                    child: Text(
+                      'Video section playlist',
+                      style: TextStyle(
+                        fontSize: 18,
+                        fontWeight: FontWeight.bold,
+                        color: AppTheme.darkNavy,
+                      ),
+                    ),
+                  ),
+                  IconButton(
+                    tooltip: 'Close playlist',
+                    icon: const Icon(Icons.close),
+                    onPressed: () {
+                      if (Navigator.of(sheetContext, rootNavigator: true).canPop()) {
+                        Navigator.of(sheetContext, rootNavigator: true).pop();
+                      }
+                    },
+                  ),
+                ],
+              ),
             ),
-            const SizedBox(height: 12),
+            const Divider(height: 1),
             Expanded(
               child: ListView.separated(
+                controller: scrollController,
                 itemCount: playlist.length,
-                separatorBuilder: (c, i) => const Divider(height: 1),
-                itemBuilder: (c, i) {
-                  final item = playlist[i];
+                separatorBuilder: (_, __) => const Divider(height: 1),
+                itemBuilder: (context, index) {
+                  final item = playlist[index];
+                  final isCurrent = item.id == _currentVideo.id;
                   return ListTile(
                     leading: CircleAvatar(
                       backgroundColor: AppTheme.primaryBlue,
-                      child: Text('${item.order}', style: const TextStyle(color: Colors.white)),
+                      child: Text(
+                        '${index + 1}',
+                        style: const TextStyle(color: Colors.white),
+                      ),
                     ),
                     title: Text(item.title),
+                    subtitle: Text(
+                      item.description,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    trailing: isCurrent
+                        ? const Icon(Icons.equalizer,
+                            color: AppTheme.primaryBlue)
+                        : const Icon(Icons.play_arrow),
                     onTap: () {
-                      Navigator.pop(ctx);
+                      Navigator.of(sheetContext, rootNavigator: true).pop();
                       _switchVideo(item);
                     },
                   );
@@ -559,25 +535,4 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen> {
       ),
     );
   }
-
-}
-
-class GridPainter extends CustomPainter {
-  @override
-  void paint(Canvas canvas, Size size) {
-    final paint = Paint()
-      ..color = Colors.white.withOpacity(0.04)
-      ..strokeWidth = 1.0;
-
-    const step = 24.0;
-    for (double x = 0; x < size.width; x += step) {
-      canvas.drawLine(Offset(x, 0), Offset(x, size.height), paint);
-    }
-    for (double y = 0; y < size.height; y += step) {
-      canvas.drawLine(Offset(0, y), Offset(size.width, y), paint);
-    }
-  }
-
-  @override
-  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
 }

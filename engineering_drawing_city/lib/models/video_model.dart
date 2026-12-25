@@ -2,7 +2,7 @@ class VideoModel {
   final String id;
   final String title;
   final String description;
-  final String youtubeVideoId;
+  final String r2ObjectKey;
   final String thumbnailUrl;
   final String courseId;
   final String category;
@@ -15,7 +15,7 @@ class VideoModel {
     required this.id,
     required this.title,
     required this.description,
-    required this.youtubeVideoId,
+    this.r2ObjectKey = '',
     required this.thumbnailUrl,
     this.courseId = '',
     this.category = 'Engineering Drawing',
@@ -30,7 +30,7 @@ class VideoModel {
       id: id,
       title: data['title'] ?? '',
       description: data['description'] ?? '',
-      youtubeVideoId: data['youtubeVideoId'] ?? '',
+      r2ObjectKey: data['r2ObjectKey'] ?? '',
       thumbnailUrl: data['thumbnailUrl'] ?? '',
       courseId: data['courseId'] ?? '',
       category: data['category'] ?? 'Engineering Drawing',
@@ -49,7 +49,7 @@ class VideoModel {
     return {
       'title': title,
       'description': description,
-      'youtubeVideoId': youtubeVideoId,
+      'r2ObjectKey': r2ObjectKey,
       'thumbnailUrl': thumbnailUrl,
       'courseId': courseId,
       'category': category,
