@@ -10,6 +10,7 @@ import 'package:engineering_drawing_city/models/video_model.dart';
 import 'package:engineering_drawing_city/services/firebase_service.dart';
 import 'package:engineering_drawing_city/services/r2_library_service.dart';
 import 'package:engineering_drawing_city/services/video_delivery_service.dart';
+import 'package:engineering_drawing_city/widgets/r2_thumbnail_image.dart';
 import 'package:engineering_drawing_city/services/thumbnail_capture_stub.dart'
     if (dart.library.js_interop) 'package:engineering_drawing_city/services/thumbnail_capture_web.dart';
 import 'package:engineering_drawing_city/theme/app_theme.dart';
@@ -401,10 +402,12 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen>
               leading: SizedBox(
                 width: 72,
                 height: 48,
-                child: v.thumbnailUrl.trim().isEmpty
-                    ? const ColoredBox(color: AppTheme.darkNavy, child: Icon(Icons.play_circle_fill, color: Colors.white))
-                    : Image.network(v.thumbnailUrl, fit: BoxFit.cover,
-                        errorBuilder: (_, __, ___) => const ColoredBox(color: AppTheme.darkNavy, child: Icon(Icons.play_circle_fill, color: Colors.white))),
+                child: v.thumbnailUrl.startsWith('r2:thumbnails/')
+                    ? R2ThumbnailImage(videoId: v.id)
+                    : (v.thumbnailUrl.trim().isEmpty
+                        ? const ColoredBox(color: AppTheme.darkNavy, child: Icon(Icons.play_circle_fill, color: Colors.white))
+                        : Image.network(v.thumbnailUrl, fit: BoxFit.cover,
+                            errorBuilder: (_, __, ___) => const ColoredBox(color: AppTheme.darkNavy, child: Icon(Icons.play_circle_fill, color: Colors.white)))),
               ),
               title: Text(v.title, style: const TextStyle(fontWeight: FontWeight.w600)),
               subtitle: Text(
