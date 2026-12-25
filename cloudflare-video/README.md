@@ -101,7 +101,7 @@ links, not all screen recording or temporary sharing.
 
 ## Current migration status
 
-The app uses R2 object keys as its only supported video source. The admin dashboard synchronizes MP4 objects from the two approved R2 folders into Firestore lesson records. Legacy video records without an R2 object key are ignored until the matching MP4 files are uploaded to R2 and synchronized.
+The app uses R2 object keys as its only supported video source. It has no external video-provider integration or player dependency. The admin dashboard synchronizes MP4 objects from the two approved R2 folders into Firestore lesson records. Legacy video records without an R2 object key are ignored until the matching MP4 files are uploaded to R2 and synchronized.
 
 The Worker and Flutter changes still require deployment/configuration and
 end-to-end validation before R2 sync or playback will work in the live app.
