@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:video_player/video_player.dart';
 
 import 'package:engineering_drawing_city/services/video_delivery_service.dart';
+import 'package:engineering_drawing_city/services/r2_library_service.dart';
 import 'package:engineering_drawing_city/theme/app_theme.dart';
 
 /// EDC-branded player for lessons stored in the private Cloudflare R2 bucket.
@@ -19,6 +20,9 @@ class R2VideoPlayer extends StatefulWidget {
 
 class _R2VideoPlayerState extends State<R2VideoPlayer> {
   final VideoDeliveryService _delivery = VideoDeliveryService();
+  final R2LibraryService _subtitleService = R2LibraryService();
+  List<_CaptionCue> _captions = [];
+  bool _captionsEnabled = true;
   VideoPlayerController? _controller;
   Timer? _hideTimer;
   bool _loading = true;
@@ -30,6 +34,7 @@ class _R2VideoPlayerState extends State<R2VideoPlayer> {
   void initState() {
     super.initState();
     _loadVideo();
+    _loadCaptions();
   }
 
   Future<void> _loadVideo() async {
@@ -71,6 +76,57 @@ class _R2VideoPlayerState extends State<R2VideoPlayer> {
         _error = error.toString().replaceFirst('Exception: ', '');
       });
     }
+  }
+
+
+  Future<void> _loadCaptions() async {
+    try {
+      final source = await _subtitleService.loadSubtitles(widget.videoId);
+      if (!mounted || source.trim().isEmpty) return;
+      final parsed = _parseWebVtt(source);
+      if (mounted) setState(() => _captions = parsed);
+    } catch (_) {
+      // Captions are optional; video playback must continue if they are unavailable.
+    }
+  }
+
+  List<_CaptionCue> _parseWebVtt(String source) {
+    final cues = <_CaptionCue>[];
+    final blocks = source.replaceAll('\r', '').split(RegExp(r'\n\s*\n'));
+    final timestamp = RegExp(r'(?:(\d{2}):)?(\d{2}):(\d{2})[,.](\d{3})');
+    Duration? parseTime(String value) {
+      final match = timestamp.firstMatch(value.trim());
+      if (match == null) return null;
+      final hours = int.tryParse(match.group(1) ?? '0') ?? 0;
+      final minutes = int.tryParse(match.group(2) ?? '0') ?? 0;
+      final seconds = int.tryParse(match.group(3) ?? '0') ?? 0;
+      final milliseconds = int.tryParse(match.group(4) ?? '0') ?? 0;
+      return Duration(hours: hours, minutes: minutes, seconds: seconds, milliseconds: milliseconds);
+    }
+
+    for (final block in blocks) {
+      final lines = block.split('\n').map((line) => line.trim()).toList();
+      final timingIndex = lines.indexWhere((line) => line.contains('-->'));
+      if (timingIndex < 0) continue;
+      final parts = lines[timingIndex].split('-->');
+      if (parts.length != 2) continue;
+      final start = parseTime(parts[0]);
+      final end = parseTime(parts[1].trim().split(RegExp(r'\s+')).first);
+      final text = lines.skip(timingIndex + 1).where((line) => line.isNotEmpty).join('\n');
+      if (start != null && end != null && end > start && text.isNotEmpty) {
+        cues.add(_CaptionCue(start, end, text.replaceAll(RegExp(r'<[^>]*>'), '')));
+      }
+    }
+    return cues;
+  }
+
+  String? get _activeCaption {
+    if (!_captionsEnabled || _captions.isEmpty || _controller == null) return null;
+    final position = _controller!.value.position;
+    for (final cue in _captions) {
+      if (position >= cue.start && position < cue.end) return cue.text;
+    }
+    return null;
   }
 
   void _onVideoChanged() {
@@ -214,6 +270,25 @@ class _R2VideoPlayerState extends State<R2VideoPlayer> {
         fit: StackFit.expand,
         children: [
           Center(child: VideoPlayer(controller)),
+          if (_activeCaption != null)
+            Positioned(
+              left: 18,
+              right: 18,
+              bottom: _showControls ? 92 : 24,
+              child: IgnorePointer(
+                child: Center(
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+                    decoration: BoxDecoration(color: Colors.black.withOpacity(0.78), borderRadius: BorderRadius.circular(6)),
+                    child: Text(
+                      _activeCaption!,
+                      textAlign: TextAlign.center,
+                      style: const TextStyle(color: Colors.white, fontSize: 16, height: 1.3, fontWeight: FontWeight.w600),
+                    ),
+                  ),
+                ),
+              ),
+            ),
           if (_showControls || !value.isPlaying)
             ColoredBox(
               color: Colors.black.withOpacity(0.18),
@@ -286,6 +361,14 @@ class _R2VideoPlayerState extends State<R2VideoPlayer> {
                               style: const TextStyle(color: Colors.white, fontSize: 11),
                             ),
                             const Spacer(),
+                            if (_captions.isNotEmpty)
+                              IconButton(
+                                tooltip: _captionsEnabled ? 'Turn captions off' : 'Turn captions on',
+                                visualDensity: VisualDensity.compact,
+                                color: _captionsEnabled ? AppTheme.accentCyan : Colors.white,
+                                onPressed: () => setState(() => _captionsEnabled = !_captionsEnabled),
+                                icon: const Icon(Icons.closed_caption),
+                              ),
                             PopupMenuButton<double>(
                               tooltip: 'Volume',
                               icon: Icon(_muted ? Icons.volume_off : Icons.volume_up, color: Colors.white),
@@ -381,4 +464,11 @@ class _R2VideoPlayerState extends State<R2VideoPlayer> {
     ]);
     super.dispose();
   }
+}
+
+class _CaptionCue {
+  final Duration start;
+  final Duration end;
+  final String text;
+  const _CaptionCue(this.start, this.end, this.text);
 }
