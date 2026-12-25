@@ -574,9 +574,9 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen>
   }
 
 
-  Future<void> _generateThumbnail(VideoModel video) async {
+  Future<void> _generateThumbnail(VideoModel video, {bool showMessage = true}) async {
     try {
-      _message('Generating a preview image from "' + video.title + '"…');
+      if (showMessage) _message('Generating a preview image from "' + video.title + '"…');
       final playbackUrl = await _videoDelivery.createPlaybackUrl(video.id);
       final bytes = await captureVideoThumbnail(playbackUrl);
       await _r2Library.uploadThumbnail(videoId: video.id, bytes: bytes);
@@ -594,9 +594,9 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen>
         createdAt: video.createdAt,
         updatedAt: DateTime.now(),
       ));
-      if (mounted) _message('Preview thumbnail generated for "' + video.title + '".');
+      if (mounted && showMessage) _message('Preview thumbnail generated for "' + video.title + '".');
     } catch (e) {
-      if (mounted) _message('Thumbnail generation failed: ' + e.toString().replaceFirst('Exception: ', ''));
+      if (mounted && showMessage) _message('Thumbnail generation failed: ' + e.toString().replaceFirst('Exception: ', ''));
     }
   }
 
@@ -657,7 +657,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen>
             .join(' ');
         final id = 'r2_${base64Url.encode(utf8.encode(key)).replaceAll('=', '')}';
         final now = DateTime.now();
-        await _db.saveVideo(VideoModel(
+        final syncedVideo = VideoModel(
           id: id,
           title: title.isEmpty ? 'Untitled video' : title,
           description: 'Video lesson uploaded to EDC Cloudflare storage.',
@@ -668,7 +668,9 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen>
           isPublished: true,
           createdAt: now,
           updatedAt: now,
-        ));
+        );
+        await _db.saveVideo(syncedVideo);
+        await _generateThumbnail(syncedVideo, showMessage: false);
         added++;
       }
       if (mounted) _message('Cloudflare sync complete: ${keys.length} MP4 files found, $added new lessons added.');
