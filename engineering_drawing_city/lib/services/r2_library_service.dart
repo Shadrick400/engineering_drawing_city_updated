@@ -8,7 +8,7 @@ class R2LibraryService {
   static final Map<String, Uint8List> _thumbnailCache = {};
 
   Future<void> uploadThumbnail({required String videoId, required Uint8List bytes}) async {
-    if (!RegExp(r'^[A-Za-z0-9_-]{1,150}\$').hasMatch(videoId)) throw ArgumentError('Invalid lesson identifier.');
+    if (!RegExp(r'^[A-Za-z0-9_-]{1,150}$').hasMatch(videoId)) throw ArgumentError('Invalid lesson identifier.');
     if (bytes.isEmpty || bytes.length > 2 * 1024 * 1024) throw Exception('Thumbnail must be no larger than 2 MB.');
     final user = FirebaseAuth.instance.currentUser;
     if (user == null) throw Exception('Sign in with the administrator account first.');
