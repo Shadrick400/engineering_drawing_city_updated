@@ -157,7 +157,7 @@ async function uploadSubtitle(request, env, videoId, cors) {
   } catch (_) {
     return json({ error: "Subtitle file must use UTF-8 text encoding." }, 400, cors);
   }
-  const normalizedText = text.replace(/^\\uFEFF/, "").trimStart();
+  const normalizedText = text.replace(String.fromCharCode(0xFEFF), "").trimStart();
   if (!normalizedText.startsWith("WEBVTT")) {
     return json({ error: "Please upload a valid WebVTT (.vtt) subtitle file beginning with WEBVTT." }, 400, cors);
   }
