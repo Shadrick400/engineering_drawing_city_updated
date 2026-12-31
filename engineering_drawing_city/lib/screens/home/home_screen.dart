@@ -4,7 +4,6 @@ import 'package:flutter/material.dart';
 import 'package:engineering_drawing_city/models/video_model.dart';
 import 'package:engineering_drawing_city/services/firebase_service.dart';
 import 'package:engineering_drawing_city/theme/app_theme.dart';
-import 'package:engineering_drawing_city/widgets/r2_thumbnail_image.dart';
 
 class HomeScreen extends StatefulWidget {
   static const String routeName = '/home';
