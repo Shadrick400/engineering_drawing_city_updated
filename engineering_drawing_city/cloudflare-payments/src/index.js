@@ -185,7 +185,7 @@ export default {
         const gatewayName = String(env.PAYMENT_GATEWAY || "lipila").toLowerCase();
         const requiredSecrets = gatewayName === "lenco"
           ? ["LENCO_API_TOKEN", "LENCO_API_BASE"]
-          : ["LIPILA_API_KEY", "LIPILA_WALLET_ID", "LIPILA_API_BASE"];
+          : ["LIPILA_WEB_API_KEY", "LIPILA_ANDROID_API_KEY", "LIPILA_WALLET_ID", "LIPILA_API_BASE"];
         const missingSecrets = requiredSecrets.filter(key => !env[key] || String(env[key]).startsWith("SET_"));
         if (!["lipila", "lenco"].includes(gatewayName) || !env.FIREBASE_SERVICE_ACCOUNT_JSON || !env.FIREBASE_WEB_API_KEY || missingSecrets.length) {
           return reject("Payment gateway configuration is incomplete. No payment request was sent.", 503);
@@ -220,11 +220,12 @@ export default {
           const lock = await env.PAYMENTS.prepare("SELECT payment_id FROM user_locks WHERE user_id=?").bind(uid).first();
           return respond({ paymentId: lock?.payment_id || id, status: "pending", alreadyRequested: true });
         }
-        const p = { id, userId: uid, provider, gateway: gatewayName, providerReference: "edc_" + crypto.randomUUID(),
+        const clientPlatform = origin ? "web" : "android";
+        const p = { id, userId: uid, provider, gateway: gatewayName, clientPlatform, providerReference: "edc_" + crypto.randomUUID(),
           phone, phoneLast4: phone.slice(-4), requestId, status: "pending",
           providerStatus: "initiating", createdAt: new Date().toISOString() };
-        const lock = await env.PAYMENTS.prepare("INSERT OR IGNORE INTO payments (id,user_id,provider,gateway,provider_ref,phone_last4,request_id,status,provider_status,created_at) VALUES (?,?,?,?,?,?,?,?,?,?)")
-          .bind(p.id, uid, provider, gatewayName, p.providerReference, p.phoneLast4, requestId, p.status, p.providerStatus, p.createdAt).run();
+        const lock = await env.PAYMENTS.prepare("INSERT OR IGNORE INTO payments (id,user_id,provider,gateway,client_platform,provider_ref,phone_last4,request_id,status,provider_status,created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?)")
+          .bind(p.id, uid, provider, gatewayName, clientPlatform, p.providerReference, p.phoneLast4, requestId, p.status, p.providerStatus, p.createdAt).run();
         if (!lock.meta.changes) {
           const saved = await env.PAYMENTS.prepare("SELECT * FROM payments WHERE id=?").bind(id).first();
           return respond({ paymentId: saved?.id || id, status: saved?.status || "pending", alreadyRequested: true });
@@ -237,7 +238,7 @@ export default {
           throw e;
         }
         try {
-          await createPaymentGateway(env).initiate(p, phone);
+          await createPaymentGateway(env, clientPlatform).initiate(p, phone);
           p.providerStatus = "pending";
           await env.PAYMENTS.prepare("UPDATE payments SET provider_status=? WHERE id=?").bind("pending", id).run();
           return respond({ paymentId: id, status: "pending", alreadyRequested: false });
@@ -280,7 +281,7 @@ export default {
           providerReference: p.provider_ref, phone: await savedPhoneForUser(env, uid), phoneLast4: p.phone_last4,
           requestId: p.request_id, status: p.status, providerStatus: p.provider_status, createdAt: p.created_at };
         let result;
-        try { result = await createPaymentGateway({ ...env, PAYMENT_GATEWAY: payment.gateway }).status(payment); }
+        try { result = await createPaymentGateway({ ...env, PAYMENT_GATEWAY: payment.gateway }, p.client_platform || "web").status(payment); }
         catch (_) { return respond({ status: "pending" }); }
         const status = result.status;
         if (status === "successful") {

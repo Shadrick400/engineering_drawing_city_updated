@@ -37,10 +37,11 @@ function normalizeStatus(value) {
   return "pending";
 }
 
-function lipila(env) {
-  requireConfig(env, ["LIPILA_API_KEY", "LIPILA_WALLET_ID", "LIPILA_API_BASE"]);
+function lipila(env, clientPlatform) {
+  const apiKeyName = clientPlatform === "android" ? "LIPILA_ANDROID_API_KEY" : "LIPILA_WEB_API_KEY";
+  requireConfig(env, [apiKeyName, "LIPILA_WALLET_ID", "LIPILA_API_BASE"]);
   const base = String(env.LIPILA_API_BASE).replace(/\/+$/, "");
-  const headers = { ...jsonHeaders, "X-API-KEY": env.LIPILA_API_KEY };
+  const headers = { ...jsonHeaders, "X-API-KEY": env[apiKeyName] };
   return {
     name: "lipila",
     async initiate(payment, phone) {
@@ -125,8 +126,10 @@ function lenco(env) {
   };
 }
 
-export function createPaymentGateway(env) {
-  return gatewayName(env) === "lenco" ? lenco(env) : lipila(env);
+export function createPaymentGateway(env, clientPlatform = "web") {
+  const platform = String(clientPlatform || "web").trim().toLowerCase();
+  if (!["web", "android"].includes(platform)) throw new Error("Unsupported payment client platform.");
+  return gatewayName(env) === "lenco" ? lenco(env) : lipila(env, platform);
 }
 
 export function paymentMatchesConfirmation(payment, confirmation) {
