@@ -27,11 +27,12 @@ class R2LibraryService {
       } catch (_) {}
       throw Exception(message);
     }
-    _thumbnailCache.remove(videoId);
+    _thumbnailCache.removeWhere((key, _) => key.startsWith('$videoId:'));
   }
 
-  Future<Uint8List?> loadThumbnail(String videoId) async {
-    final cached = _thumbnailCache[videoId];
+  Future<Uint8List?> loadThumbnail(String videoId, {int version = 0}) async {
+    final cacheKey = '$videoId:$version';
+    final cached = _thumbnailCache[cacheKey];
     if (cached != null) return cached;
     final user = FirebaseAuth.instance.currentUser;
     if (user == null) return null;
@@ -44,7 +45,7 @@ class R2LibraryService {
     if (response.statusCode == 404) return null;
     if (response.statusCode != 200) throw Exception('Thumbnail could not be loaded. HTTP ${response.statusCode}');
     final bytes = response.bodyBytes;
-    _thumbnailCache[videoId] = bytes;
+    _thumbnailCache[cacheKey] = bytes;
     return bytes;
   }
 
