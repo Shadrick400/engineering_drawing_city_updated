@@ -961,7 +961,10 @@ class _R2VideoPlayerState extends State<R2VideoPlayer> {
                                       Switch.adaptive(
                                         value: _autoplayEnabled,
                                         activeColor: const Color(0xFFFF0033),
-                                        onChanged: (enabled) => setState(() => _autoplayEnabled = enabled),
+                                        onChanged: (enabled) {
+                                          setState(() => _autoplayEnabled = enabled);
+                                          if (!enabled) _autoNextTimer?.cancel();
+                                        },
                                       ),
                                     ],
                                   ),
@@ -1152,7 +1155,7 @@ class _ProgressTrackPainter extends CustomPainter {
     if (bufferedFraction > 0) {
       canvas.drawRRect(
         RRect.fromRectAndRadius(
-          Rect.fromLTWH(0, top, size.width * bufferedFraction.clamp(0.0, 1.0), height),
+          Rect.fromLTWH(0, top, size.width * bufferedFraction.clamp(0.0, 1.0).toDouble(), height),
           Radius.circular(height),
         ),
         Paint()..color = const Color(0xFFB8B8B8),
@@ -1160,14 +1163,14 @@ class _ProgressTrackPainter extends CustomPainter {
     }
     if (ghostFraction != null) {
       canvas.drawRect(
-        Rect.fromLTWH(0, top, size.width * ghostFraction!.clamp(0.0, 1.0), height),
+        Rect.fromLTWH(0, top, size.width * ghostFraction!.clamp(0.0, 1.0).toDouble(), height),
         Paint()..color = Colors.white.withOpacity(0.28),
       );
     }
     if (activeFraction > 0) {
       canvas.drawRRect(
         RRect.fromRectAndRadius(
-          Rect.fromLTWH(0, top, size.width * activeFraction.clamp(0.0, 1.0), height),
+          Rect.fromLTWH(0, top, size.width * activeFraction.clamp(0.0, 1.0).toDouble(), height),
           Radius.circular(height),
         ),
         Paint()..color = const Color(0xFFFF0033),
