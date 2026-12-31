@@ -3,7 +3,6 @@ import 'dart:typed_data';
 import 'package:flutter/material.dart';
 
 import 'package:engineering_drawing_city/services/r2_library_service.dart';
-import 'package:engineering_drawing_city/theme/app_theme.dart';
 
 /// Displays a private R2 lesson thumbnail when one exists, and a designed
 /// technical-drawing preview when a lesson has not been given a custom image.
