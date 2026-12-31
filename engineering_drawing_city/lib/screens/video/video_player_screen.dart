@@ -26,6 +26,7 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen> {
   StreamSubscription? _subscriptionUpdates;
   Timer? _subscriptionExpiryTimer;
   bool _isCompleted = false;
+  bool _autoPlayNext = false;
   final Set<String> _completedLessonIds = {};
 
   @override
@@ -79,7 +80,7 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen> {
       });
   }
 
-  void _switchVideo(VideoModel video) {
+  void _switchVideo(VideoModel video, {bool autoPlay = false}) {
     if (video.r2ObjectKey.trim().isEmpty) {
       _showMessage('This lesson has no Cloudflare R2 video file.');
       return;
@@ -87,6 +88,7 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen> {
     setState(() {
       _currentVideo = video;
       _isCompleted = _completedLessonIds.contains(video.id);
+      _autoPlayNext = autoPlay;
     });
   }
 
@@ -254,8 +256,16 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen> {
     return R2VideoPlayer(
       key: ValueKey('r2-${_currentVideo.id}'),
       videoId: _currentVideo.id,
+      autoPlay: _autoPlayNext,
+      onAutoPlayStarted: () {
+        if (mounted && _autoPlayNext) {
+          setState(() => _autoPlayNext = false);
+        }
+      },
       nextVideoTitle: nextVideo?.title,
-      onNextVideo: nextVideo == null ? null : () => _switchVideo(nextVideo),
+      onNextVideo: nextVideo == null
+          ? null
+          : () => _switchVideo(nextVideo, autoPlay: true),
       onCompleted: () {
         if (!_completedLessonIds.contains(_currentVideo.id) && mounted) {
           setState(() {
