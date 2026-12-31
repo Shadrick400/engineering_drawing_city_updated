@@ -244,7 +244,27 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen> {
     if (_currentVideo.r2ObjectKey.trim().isEmpty) {
       return _playerMessage('Video not available', 'This lesson has not been synced from the private Cloudflare R2 library.', Icons.cloud_off);
     }
-    return R2VideoPlayer(key: ValueKey('r2-${_currentVideo.id}'), videoId: _currentVideo.id);
+    final playlist = _categoryPlaylist;
+    final currentIndex =
+        playlist.indexWhere((video) => video.id == _currentVideo.id);
+    final nextVideo = currentIndex >= 0 && currentIndex < playlist.length - 1
+        ? playlist[currentIndex + 1]
+        : null;
+
+    return R2VideoPlayer(
+      key: ValueKey('r2-${_currentVideo.id}'),
+      videoId: _currentVideo.id,
+      nextVideoTitle: nextVideo?.title,
+      onNextVideo: nextVideo == null ? null : () => _switchVideo(nextVideo),
+      onCompleted: () {
+        if (!_completedLessonIds.contains(_currentVideo.id) && mounted) {
+          setState(() {
+            _completedLessonIds.add(_currentVideo.id);
+            _isCompleted = true;
+          });
+        }
+      },
+    );
   }
 
   Widget _buildNavigationRow(List<VideoModel> playlist) {
