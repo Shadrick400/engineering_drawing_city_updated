@@ -1,82 +1,103 @@
 # Engineering Drawing City — mobile-money payment backend
 
-This is a **development foundation**, not a live collection service. Payments are deliberately disabled by default.
+This is a **development integration**, not a live collection service. Payments remain disabled by default.
 
-## Intended checkout
+## Checkout
 
 - K50 buys 30 days of access.
-- The student taps **AIRTEL** or **MTN**.
-- The app uses the mobile number saved in the student's profile. It does not display or ask for a recipient/merchant wallet number.
-- The provider's own payment prompt handles the student's PIN. EDC must never collect PINs or OTPs.
-- The subscription is activated only after a trusted provider confirmation is verified.
+- Students choose **AIRTEL** or **MTN**.
+- EDC uses the mobile number saved in the student's profile.
+- The gateway sends the payment prompt to the student's phone. EDC never asks for or stores a PIN or OTP.
+- The app-facing API remains `/payments/initiate` and `/payments/status`; the gateway is selected server-side.
+- Only a verified K50 ZMW transaction for the expected network, payer and unique reference can activate a subscription.
 
-## Important: merchant details are not recipient phone numbers
+## Gateway adapters
 
-For an API-based wallet prompt, the backend needs approved merchant collection credentials issued by the provider. It does not use a personal wallet number as a hidden destination. We will leave credential placeholders below until EDC is registered and approved.
+### Lipila / Limopay (first integration)
 
-### MTN credentials and environment
+The adapter uses the current Limopay API contract:
 
-- `MTN_COLLECTION_SUBSCRIPTION_KEY`
-- `MTN_COLLECTION_API_USER`
-- `MTN_COLLECTION_API_KEY`
-- `MTN_API_BASE` (exact sandbox or production host issued/confirmed by MTN)
-- `MTN_TARGET_ENVIRONMENT` (for example `sandbox` during tests or `mtnzambia` for approved Zambia production)
+- Base URL is configured with `LIPILA_API_BASE` (sandbox: `https://sandbox.lipila.tech/api/v1`; production URL must be confirmed in EDC's merchant dashboard).
+- `LIPILA_WALLET_ID` identifies EDC's collection wallet.
+- `LIPILA_API_KEY` is sent only by the Worker as `X-API-KEY`.
+- Collection: `POST /payments/mobile-money/{wallet_id}/`.
+- Status verification: `GET /payments/{reference}/`.
+- Zambia network values: `AIRTEL_OAPI_ZMB` and `MTN_MOMO_ZMB`.
 
-### Airtel credentials and environment
+Limopay's published sandbox documentation says sandbox mobile-money prompts are not sent to real phones; test outcomes are simulated using its published test accounts. Complete a real-device flow with the provider after EDC receives the appropriate merchant access.
 
-- `AIRTEL_CLIENT_ID`
-- `AIRTEL_CLIENT_SECRET`
-- `AIRTEL_API_BASE` (exact Zambia test or production host confirmed in Airtel's developer portal)
+### Lenco (alternative adapter)
 
-### Firebase backend secrets
+The Lenco adapter uses:
 
+- `LENCO_API_BASE` (the API base issued/confirmed for EDC; current documented API base: `https://api.lenco.co/access/v2`).
+- `LENCO_API_TOKEN`, sent as a Bearer token by the Worker.
+- Collection: `POST /collections/mobile-money`.
+- Status verification: `GET /collections/status/{reference}`.
+- Operator values: `airtel` and `mtn`, country `zm`.
+
+Set `PAYMENT_GATEWAY=lipila` or `PAYMENT_GATEWAY=lenco` in the Worker environment. Existing EDC checkout choices and subscription rules do not change when switching gateways. Each payment stores the gateway name in D1 so pending requests continue to be checked with the gateway that created them.
+
+## Verification and security
+
+- Payment initiation responses are never treated as proof of payment.
+- EDC queries the selected gateway server-to-server using its secret API credential.
+- Before activation, EDC checks successful/completed status, exact K50 amount, ZMW currency, expected provider, saved payer number, and the original unique reference.
+- The status endpoint is authenticated with Firebase Authentication and scoped to the requesting user's payment.
+- The provider API key/token and wallet identifier are never sent to Flutter.
+- Webhooks are not used as standalone proof of payment. The published documentation does not currently provide a sufficiently specified cryptographic signature-verification contract for this integration; status is re-queried from the gateway instead.
+- D1 stores a single in-flight payment lock per user and the gateway name. Apply all migrations, including `0003_gateway.sql`, before running the Worker.
+- Keep Firestore rules closed to client-created/approved payment records and subscriptions.
+- Reconcile a successful debit if a Firestore write fails before enabling live collections.
+
+## Configuration
+
+### Worker variables
+
+- `PAYMENTS_ENABLED=false` — must remain false until merchant onboarding, sandbox tests, security review and explicit launch approval.
+- `PAYMENT_GATEWAY=lipila`
+- `LIPILA_API_BASE=https://sandbox.lipila.tech/api/v1`
+- `LENCO_API_BASE=https://api.lenco.co/access/v2`
+- `ALLOWED_ORIGINS`
+- `FIREBASE_PROJECT_ID`
+
+### Cloudflare secrets
+
+- `LIPILA_API_KEY`
+- `LIPILA_WALLET_ID` (merchant wallet identifier; do not confuse this with a student's payer number)
+- `LENCO_API_TOKEN`
 - `FIREBASE_WEB_API_KEY`
-- `FIREBASE_SERVICE_ACCOUNT_JSON` (dedicated least-privilege service account; never a project-owner key)
+- `FIREBASE_SERVICE_ACCOUNT_JSON` (dedicated least-privilege service account)
 
-The Firebase project ID and browser origin allow-list are non-secret configuration. Provider API base URLs and environment names are configuration values but are intentionally left as placeholders until confirmed in the provider's own portal. Real credentials must be stored as Cloudflare Worker secrets, never in Flutter, Git, or a committed file.
+Only configure credentials for the gateway being tested. Never commit real credentials, paste them into Flutter, or put them in a public repository. Use Cloudflare Worker secrets.
 
-## Admin subscriptions and complimentary access
+## Subscription and admin behavior
 
-The administrator console separates provider-verified paid transactions from students
-without an active paid subscription. A payment is counted as paid only when the trusted
-backend records an approved transaction, a successful provider status, the configured
-K50 ZMW amount, and an AIRTEL or MTN provider.
-
-Administrators can grant a student one complimentary 30-day access period from the
-Unpaid page. This writes a subscription with `source=admin_free` and `amount=0`;
-it does not create a payment record or count the student as paid. A student with
-unexpired access cannot be granted another complimentary period until that access
-expires. Complimentary access does not enable or require the mobile-money Worker.
-
-## Safe defaults
-
-- `PAYMENTS_ENABLED=false` in `wrangler.toml` and `.dev.vars.example`.
-- The Worker rejects payment initiation while disabled.
-- The Worker rejects browser origins not explicitly listed in `ALLOWED_ORIGINS`.
-- No merchant phone numbers, API keys, or private keys are committed.
-- Do not switch `PAYMENTS_ENABLED` to true until the Airtel/MTN Zambia API contracts, merchant credentials, sandbox responses, callback/status verification, and security review are complete.
+- Provider-verified K50 payment creates one paid subscription for one calendar month, with month-end clamping.
+- An active subscription blocks another payment until it expires.
+- The admin console's complimentary 30-day grant uses `source=admin_free` and `amount=0`; it is not a paid transaction and does not require the gateway.
 
 ## Cloudflare setup (later)
 
-1. Create a Cloudflare account.
-2. From this directory, create the D1 database: `npx wrangler d1 create engineering-drawing-city-payments`.
-3. Put the returned database ID into `wrangler.toml`.
-4. Apply migrations to the intended environment.
-5. Add the secrets above with `npx wrangler secret put SECRET_NAME`.
-6. Set the correct `ALLOWED_ORIGINS` for the deployed EDC website.
-7. Keep `PAYMENTS_ENABLED=false` until merchant onboarding and end-to-end sandbox tests pass.
+1. Create the D1 database: `npx wrangler d1 create engineering-drawing-city-payments`.
+2. Put the returned database ID into `wrangler.toml`.
+3. Apply migrations to the intended environment.
+4. Add only the approved gateway credentials with `npx wrangler secret put SECRET_NAME`.
+5. Configure the real EDC web origin.
+6. Keep `PAYMENTS_ENABLED=false` until sandbox and security checks pass.
 
 ## Local checks
 
-Run `npm test` from this directory. The initial tests cover phone normalization, provider status normalization, HTTP method handling, CORS preflight, and authentication boundaries. They do not prove that provider sandbox or production collections work.
+Run `npm test` from this directory. Unit tests cover gateway selection, network mapping, transaction matching, status handling and the existing Worker safety checks. These tests do not replace real sandbox or merchant certification.
 
 ## Release checklist
 
-- Confirm provider-specific Zambia API endpoints, request fields, status fields, and amount/currency fields against the merchant documentation issued to EDC. MTN's public sandbox currently uses `X-Target-Environment: sandbox` and EUR, while Zambia production uses the `mtnzambia` environment and ZMW; do not treat a sandbox EUR test as a K50 ZMW payment.
-- Airtel's official portal requires application registration, testing, compliance and approval before production access.
-- Test successful, rejected, expired, delayed, duplicate, and ambiguous payments for both providers.
-- Add provider callback signature verification and rate limiting.
-- Confirm the Worker reconciles a successful provider debit if a Firestore write fails.
-- Review Firestore rules so clients cannot create or approve payment records or subscriptions.
-- Run Flutter analysis/tests and Worker tests.
-- Never grant access based on an SMS screenshot, an initiation HTTP response, or a user-entered transaction reference.
+- Confirm EDC merchant onboarding, API access, settlement arrangements, fee schedule and production base URL directly with Lipila/Lenco.
+- Test successful, declined, expired, delayed, duplicate and ambiguous requests for Airtel and MTN.
+- Confirm gateway status responses include the expected reference, amount, currency, payer and network for every successful transaction.
+- Add signed webhook support only after the provider supplies a verifiable signature specification; continue server-side status verification.
+- Add production rate limiting and monitoring.
+- Confirm reconciliation for provider debit success followed by Firestore/D1 failure.
+- Review Firestore rules and least-privilege service account permissions.
+- Run Worker tests, Flutter analysis/tests and the web release build.
+- Do not deploy or enable live collections without explicit approval.
