@@ -552,7 +552,17 @@ class _R2VideoPlayerState extends State<R2VideoPlayer> {
     return LayoutBuilder(
       builder: (context, constraints) {
         final compact = constraints.maxWidth < 480;
-        return GestureDetector(
+        return MouseRegion(
+          cursor: _showControls || !value.isPlaying
+              ? SystemMouseCursors.basic
+              : SystemMouseCursors.none,
+          onHover: (_) {
+            if (!_showControls && value.isPlaying && mounted) {
+              setState(() => _showControls = true);
+            }
+            _scheduleHide();
+          },
+          child: GestureDetector(
           behavior: HitTestBehavior.opaque,
           onTap: () { _keyboardFocusNode.requestFocus(); _toggleControls(); },
           onDoubleTapDown: (details) =>
@@ -778,7 +788,7 @@ class _R2VideoPlayerState extends State<R2VideoPlayer> {
                                         trackHeight: _hoverPositionMs == null ? 3 : 5,
                                         thumbShape:
                                             const RoundSliderThumbShape(
-                                          enabledThumbRadius: 6,
+                                          enabledThumbRadius: _hoverPositionMs == null ? 6 : 8,
                                         ),
                                         overlayShape:
                                             const RoundSliderOverlayShape(
@@ -1052,6 +1062,7 @@ class _R2VideoPlayerState extends State<R2VideoPlayer> {
                   ),
                 ),
             ],
+          ),
           ),
         );
       },
