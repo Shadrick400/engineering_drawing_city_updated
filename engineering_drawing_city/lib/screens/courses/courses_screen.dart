@@ -141,7 +141,7 @@ class _CoursesScreenState extends State<CoursesScreen>
     List<VideoModel> source,
     bool autoCad,
   ) {
-    final videos = VideoModel.uniqueByR2ObjectKey(source.where((video) {
+    final videos = VideoModel.uniqueByR2ObjectKey(source).where((video) {
       final category = video.category.trim().toLowerCase();
       final isAutoCad =
           category.contains('autocad') || category.contains('auto cad');
@@ -153,7 +153,7 @@ class _CoursesScreenState extends State<CoursesScreen>
           video.r2ObjectKey.trim().isNotEmpty &&
           matchesCategory &&
           matchesSearch;
-    })).toList()
+    }).toList()
       ..sort((a, b) {
         final titleOrder =
             a.title.toLowerCase().compareTo(b.title.toLowerCase());
