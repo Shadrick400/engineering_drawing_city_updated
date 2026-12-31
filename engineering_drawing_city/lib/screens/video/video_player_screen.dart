@@ -202,18 +202,59 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen> {
       ),
       body: Center(
         child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 1120),
-          child: ListView(
-            padding: const EdgeInsets.fromLTRB(16, 16, 16, 28),
-            children: [
-              _buildVideoPlayer(isSubscribed),
-              const SizedBox(height: 16),
-              _buildNavigationRow(playlist),
-              const SizedBox(height: 18),
-              _buildLessonDetails(),
-              const SizedBox(height: 22),
-              _buildPlaylistSection(playlist),
-            ],
+          constraints: const BoxConstraints(maxWidth: 1440),
+          child: LayoutBuilder(
+            builder: (context, constraints) {
+              final wideLayout = constraints.maxWidth >= 920;
+              final playerColumn = ListView(
+                padding: const EdgeInsets.fromLTRB(16, 16, 16, 28),
+                children: [
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(14),
+                    child: _buildVideoPlayer(isSubscribed),
+                  ),
+                  const SizedBox(height: 16),
+                  _buildNavigationRow(playlist),
+                  const SizedBox(height: 18),
+                  _buildLessonDetails(),
+                ],
+              );
+
+              if (!wideLayout) {
+                return ListView(
+                  padding: const EdgeInsets.fromLTRB(16, 16, 16, 28),
+                  children: [
+                    ClipRRect(
+                      borderRadius: BorderRadius.circular(14),
+                      child: _buildVideoPlayer(isSubscribed),
+                    ),
+                    const SizedBox(height: 16),
+                    _buildNavigationRow(playlist),
+                    const SizedBox(height: 18),
+                    _buildLessonDetails(),
+                    const SizedBox(height: 22),
+                    _buildPlaylistSection(playlist),
+                  ],
+                );
+              }
+
+              return Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Expanded(flex: 7, child: playerColumn),
+                  const SizedBox(width: 4),
+                  Expanded(
+                    flex: 4,
+                    child: ListView(
+                      padding: const EdgeInsets.fromLTRB(8, 16, 16, 28),
+                      children: [
+                        _buildPlaylistSection(playlist),
+                      ],
+                    ),
+                  ),
+                ],
+              );
+            },
           ),
         ),
       ),
