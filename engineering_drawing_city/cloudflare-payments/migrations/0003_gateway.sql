@@ -1,0 +1,1 @@
+ALTER TABLE payments ADD COLUMN gateway TEXT NOT NULL DEFAULT 'lipila';
