@@ -347,8 +347,13 @@ class _R2VideoPlayerState extends State<R2VideoPlayer> {
         _queuedSeekTarget = null;
         await controller.seekTo(nextTarget);
       }
+      // Keep the player paused after a seek. On Flutter Web/Chromium the
+      // seek future can complete before the decoded frame is painted; resuming
+      // immediately can leave a blank video surface while audio continues.
+      // Requiring an explicit Play tap prevents audio-only playback.
       if (resumePlayback && mounted && controller.value.isInitialized) {
-        await controller.play();
+        _hideTimer?.cancel();
+        setState(() => _showControls = true);
       }
     } catch (_) {
       if (mounted) {
