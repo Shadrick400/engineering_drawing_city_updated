@@ -12,12 +12,14 @@ import 'package:engineering_drawing_city/theme/app_theme.dart';
 class R2VideoPlayer extends StatefulWidget {
   final String videoId;
   final VoidCallback? onNextVideo;
+  final VoidCallback? onCompleted;
   final String? nextVideoTitle;
 
   const R2VideoPlayer({
     super.key,
     required this.videoId,
     this.onNextVideo,
+    this.onCompleted,
     this.nextVideoTitle,
   });
 
@@ -206,6 +208,7 @@ class _R2VideoPlayerState extends State<R2VideoPlayer> {
     if (_endHandled || !mounted) return;
     _endHandled = true;
     _hideTimer?.cancel();
+    widget.onCompleted?.call();
     setState(() {
       _showEndScreen = true;
       _showControls = true;
@@ -313,11 +316,11 @@ class _R2VideoPlayerState extends State<R2VideoPlayer> {
   void _handleDoubleTap(TapDownDetails details, double width) {
     final isForward = details.localPosition.dx >= width / 2;
     final seconds = isForward ? 10 : -10;
-    _showSeekFeedback(isForward ? '+10 seconds' : '-10 seconds', isForward);
+    _showSeekFeedback(isForward ? '+10 seconds' : '-10 seconds');
     _seekBy(seconds);
   }
 
-  void _showSeekFeedback(String message, bool forward) {
+  void _showSeekFeedback(String message) {
     _feedbackTimer?.cancel();
     setState(() => _seekFeedback = message);
     _feedbackTimer = Timer(const Duration(milliseconds: 650), () {
@@ -651,7 +654,6 @@ class _R2VideoPlayerState extends State<R2VideoPlayer> {
                                     style: const TextStyle(
                                       color: Colors.white,
                                       fontSize: 11,
-                                      fontFeatures: [],
                                     ),
                                   ),
                                   Expanded(
