@@ -524,6 +524,7 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen> {
         videoId: video.id,
         title: video.title,
         category: video.category,
+        version: video.updatedAt.microsecondsSinceEpoch,
       );
     }
     return Image.network(
