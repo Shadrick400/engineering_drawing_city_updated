@@ -369,11 +369,11 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen>
     stream: _db.getVideos(),
     builder: (context, snapshot) {
       final videos = VideoModel.uniqueByR2ObjectKey(
-        (snapshot.data ?? const <VideoModel>[])
-            .where((video) =>
-                video.category.toLowerCase() == category.toLowerCase() &&
-                video.r2ObjectKey.trim().isNotEmpty),
-      )..sort((a, b) => a.title.toLowerCase().compareTo(b.title.toLowerCase()));
+        snapshot.data ?? const <VideoModel>[],
+      ).where((video) =>
+          video.category.toLowerCase() == category.toLowerCase() &&
+          video.r2ObjectKey.trim().isNotEmpty).toList()
+        ..sort((a, b) => a.title.toLowerCase().compareTo(b.title.toLowerCase()));
       return _page(Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Row(children: [
           Expanded(child: _heading('$category videos', 'Cloudflare R2 inventory • ${videos.length} video records in EDC.')),
