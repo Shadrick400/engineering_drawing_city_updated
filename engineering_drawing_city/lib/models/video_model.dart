@@ -27,6 +27,27 @@ class VideoModel {
     required this.updatedAt,
   });
 
+
+  /// Keeps one catalogue entry per private R2 object. Duplicate Firestore
+  /// documents can exist after repeated imports; the most recently edited
+  /// record is the canonical display record, without deleting stored data.
+  static List<VideoModel> uniqueByR2ObjectKey(
+    Iterable<VideoModel> videos,
+  ) {
+    final unique = <String, VideoModel>{};
+    for (final video in videos) {
+      final key = video.r2ObjectKey.trim();
+      if (key.isEmpty) continue;
+      final current = unique[key];
+      if (current == null || video.updatedAt.isAfter(current.updatedAt) ||
+          (video.updatedAt.isAtSameMomentAs(current.updatedAt) &&
+              video.id.compareTo(current.id) < 0)) {
+        unique[key] = video;
+      }
+    }
+    return unique.values.toList();
+  }
+
   factory VideoModel.fromMap(String id, Map<String, dynamic> data) {
     return VideoModel(
       id: id,
