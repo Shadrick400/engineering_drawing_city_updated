@@ -242,7 +242,7 @@ async function reconcilePayment(env, p) {
 async function reconcileOutstanding(env) {
   if (!env.PAYMENTS || !env.FIREBASE_SERVICE_ACCOUNT_JSON || !env.FIREBASE_PROJECT_ID) return;
   const rows = await env.PAYMENTS.prepare(
-    "SELECT * FROM payments WHERE status='pending' OR (status IN ('approved','rejected') AND firestore_synced_at IS NULL) ORDER BY created_at ASC LIMIT 50",
+    "SELECT * FROM payments WHERE status='pending' OR (status IN ('approved','rejected') AND firestore_synced_at IS NULL) ORDER BY COALESCE(last_checked_at,created_at) ASC LIMIT 50",
   ).all();
   for (const payment of rows.results || []) {
     try {
@@ -250,6 +250,8 @@ async function reconcileOutstanding(env) {
     } catch (error) {
       // Keep the record available for the next scheduled retry. Never infer success from an error.
       console.error("Payment reconciliation failed", payment.id, error?.message || "unknown error");
+    } finally {
+      await env.PAYMENTS.prepare("UPDATE payments SET last_checked_at=? WHERE id=?").bind(new Date().toISOString(), payment.id).run().catch(() => {});
     }
   }
 }
