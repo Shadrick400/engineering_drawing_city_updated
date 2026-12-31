@@ -220,7 +220,7 @@ class _HomeScreenState extends State<HomeScreen> {
               ),
               const SizedBox(height: 22),
               const Text(
-                'Turn technical\\nideas into skills.',
+                'Turn technical\nideas into skills.',
                 style: TextStyle(color: Colors.white, fontSize: 34, height: 1.08, fontWeight: FontWeight.w900, letterSpacing: -0.7),
               ),
               const SizedBox(height: 12),
