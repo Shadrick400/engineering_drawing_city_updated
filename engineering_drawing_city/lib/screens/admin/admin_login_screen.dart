@@ -378,7 +378,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen>
         Row(children: [
           Expanded(child: _heading('$category videos', 'Cloudflare R2 inventory • ${videos.length} video records in EDC.')),
           ElevatedButton.icon(
-            onPressed: _isSyncingR2 ? null : () => _syncR2Videos(category, videos),
+            onPressed: _isSyncingR2 ? null : () => _syncR2Videos(category),
             icon: _isSyncingR2
                 ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))
                 : const Icon(Icons.sync),
@@ -704,7 +704,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen>
     }
   }
 
-  Future<void> _syncR2Videos(String category, List<VideoModel> existingVideos) async {
+  Future<void> _syncR2Videos(String category) async {
     setState(() => _isSyncingR2 = true);
     try {
       final prefix = category == 'AutoCAD' ? 'autocad/' : 'engineering-drawing/';
