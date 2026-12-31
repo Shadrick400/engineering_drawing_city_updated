@@ -4,6 +4,9 @@ compatibility_date = "2026-11-28"
 
 [vars]
 PAYMENTS_ENABLED = "false"
+PAYMENT_GATEWAY = "lipila"
+LIPILA_API_BASE = "https://sandbox.lipila.tech/api/v1"
+LENCO_API_BASE = "https://api.lenco.co/access/v2"
 ALLOWED_ORIGINS = "http://localhost:5000,http://localhost:8080"
 FIREBASE_PROJECT_ID = "engineering-drawing-city-5dd6f"
 
