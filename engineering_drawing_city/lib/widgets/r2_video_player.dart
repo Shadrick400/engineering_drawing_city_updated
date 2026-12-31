@@ -787,7 +787,7 @@ class _R2VideoPlayerState extends State<R2VideoPlayer> {
                                       data: SliderTheme.of(context).copyWith(
                                         trackHeight: _hoverPositionMs == null ? 3 : 5,
                                         thumbShape:
-                                            const RoundSliderThumbShape(
+                                            RoundSliderThumbShape(
                                           enabledThumbRadius: _hoverPositionMs == null ? 6 : 8,
                                         ),
                                         overlayShape:
