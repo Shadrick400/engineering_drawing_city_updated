@@ -138,67 +138,6 @@ async function savedPhoneForUser(env, uid) {
   return normalizePhone(savedPhone);
 }
 
-async function providerFetch(url, options) {
-  const response = await fetch(url, options);
-  const body = await response.json().catch(() => ({}));
-  if (!response.ok) {
-    const error = new Error("Mobile-money provider rejected the request.");
-    error.status = response.status;
-    throw error;
-  }
-  return { status: response.status, body };
-}
-async function mtnToken(env) {
-  const base = env.MTN_API_BASE;
-  if (!base || String(base).startsWith("SET_")) throw new Error("MTN API base URL is not configured.");
-  const basic = btoa(env.MTN_COLLECTION_API_USER + ":" + env.MTN_COLLECTION_API_KEY);
-  const result = await providerFetch(base + "/collection/token/", { method: "POST", headers: {
-    Authorization: "Basic " + basic, "Ocp-Apim-Subscription-Key": env.MTN_COLLECTION_SUBSCRIPTION_KEY,
-  }});
-  if (!result.body.access_token) throw new Error("MTN authentication failed");
-  return { token: result.body.access_token, base };
-}
-async function startProvider(env, p, phone) {
-  if (p.provider === "MTN") {
-    const { token, base } = await mtnToken(env);
-    const result = await providerFetch(base + "/collection/v1_0/requesttopay", { method: "POST", headers: {
-      Authorization: "Bearer " + token, "X-Reference-Id": p.providerReference,
-      "X-Target-Environment": env.MTN_TARGET_ENVIRONMENT,
-      "Ocp-Apim-Subscription-Key": env.MTN_COLLECTION_SUBSCRIPTION_KEY, "Content-Type": "application/json",
-    }, body: JSON.stringify({ amount: "50", currency: "ZMW", externalId: p.id,
-      payer: { partyIdType: "MSISDN", partyId: phone },
-      payerMessage: "Engineering Drawing City subscription", payeeNote: "K50 subscription for 30 days" }) });
-    if (result.status !== 202) throw new Error("MTN did not accept the payment request");
-    return;
-  }
-  const base = env.AIRTEL_API_BASE;
-  if (!base || String(base).startsWith("SET_")) throw new Error("Airtel API base URL is not configured.");
-  const auth = await providerFetch(base + "/auth/oauth2/token", { method: "POST", headers: { "Content-Type": "application/json", Accept: "application/json" },
-    body: JSON.stringify({ client_id: env.AIRTEL_CLIENT_ID, client_secret: env.AIRTEL_CLIENT_SECRET, grant_type: "client_credentials" }) });
-  if (!auth.body.access_token) throw new Error("Airtel authentication failed");
-  const result = await providerFetch(base + "/merchant/v1/payments/", { method: "POST", headers: {
-    Authorization: "Bearer " + auth.body.access_token, "Content-Type": "application/json", Accept: "application/json", "X-Country": "ZM", "X-Currency": "ZMW",
-  }, body: JSON.stringify({ reference: p.providerReference, subscriber: { country: "ZM", currency: "ZMW", msisdn: phone },
-    transaction: { amount: 50, country: "ZM", currency: "ZMW", id: p.providerReference } }) });
-  const code = result.body?.data?.transaction?.status_code;
-  if (result.status !== 200 || (code && !["TS", "SUCCESS", "SUCCESSFUL"].includes(String(code).toUpperCase()))) throw new Error("Airtel did not accept the payment request");
-}
-async function providerStatus(env, p) {
-  if (p.provider === "MTN") {
-    const { token, base } = await mtnToken(env);
-    return (await providerFetch(base + "/collection/v1_0/requesttopay/" + encodeURIComponent(p.providerReference), {
-      headers: { Authorization: "Bearer " + token, "X-Target-Environment": env.MTN_TARGET_ENVIRONMENT, "Ocp-Apim-Subscription-Key": env.MTN_COLLECTION_SUBSCRIPTION_KEY },
-    })).body;
-  }
-  const base = env.AIRTEL_API_BASE;
-  if (!base || String(base).startsWith("SET_")) throw new Error("Airtel API base URL is not configured.");
-  const auth = await providerFetch(base + "/auth/oauth2/token", { method: "POST", headers: { "Content-Type": "application/json", Accept: "application/json" },
-    body: JSON.stringify({ client_id: env.AIRTEL_CLIENT_ID, client_secret: env.AIRTEL_CLIENT_SECRET, grant_type: "client_credentials" }) });
-  const body = (await providerFetch(base + "/standard/v1/payments/" + encodeURIComponent(p.providerReference), {
-    headers: { Authorization: "Bearer " + auth.body.access_token, Accept: "application/json", "X-Country": "ZM", "X-Currency": "ZMW" },
-  })).body;
-  return body?.data?.transaction || body?.transaction || body?.data || body;
-}
 export function isSubscriptionActive(document, now = Date.now()) {
   const fields = document?.fields || {};
   const status = fields.status?.stringValue ?? fields.status;
@@ -338,7 +277,7 @@ export default {
         }
         if (p.status !== "pending") return respond({ status: p.status });
         const payment = { id: p.id, userId: uid, provider: p.provider, gateway: p.gateway || "lipila",
-          providerReference: p.provider_ref, phone: "260" + p.phone_last4, phoneLast4: p.phone_last4,
+          providerReference: p.provider_ref, phone: await savedPhoneForUser(env, uid), phoneLast4: p.phone_last4,
           requestId: p.request_id, status: p.status, providerStatus: p.provider_status, createdAt: p.created_at };
         let result;
         try { result = await createPaymentGateway({ ...env, PAYMENT_GATEWAY: payment.gateway }).status(payment); }
