@@ -65,6 +65,7 @@ class _R2VideoPlayerState extends State<R2VideoPlayer> {
   double _playbackSpeed = 1;
   int _autoNextSeconds = 8;
   final FocusNode _keyboardFocusNode = FocusNode(debugLabel: 'EDC video player');
+  final GlobalKey _progressTrackKey = GlobalKey();
 
   @override
   void initState() {
@@ -280,7 +281,7 @@ class _R2VideoPlayerState extends State<R2VideoPlayer> {
 
   void _scheduleHide() {
     _hideTimer?.cancel();
-    _hideTimer = Timer(const Duration(seconds: 4), () {
+    _hideTimer = Timer(const Duration(seconds: 3), () {
       if (mounted &&
           (_controller?.value.isPlaying ?? false) &&
           !_showEndScreen) {
@@ -540,6 +541,13 @@ class _R2VideoPlayerState extends State<R2VideoPlayer> {
     final positionMs = value.position.inMilliseconds
         .clamp(0, durationMs > 0 ? durationMs : 0)
         .toDouble();
+    var bufferedFraction = 0.0;
+    if (durationMs > 0) {
+      for (final range in value.buffered) {
+        final fraction = (range.end.inMilliseconds / durationMs).clamp(0.0, 1.0);
+        if (fraction > bufferedFraction) bufferedFraction = fraction;
+      }
+    }
 
     return LayoutBuilder(
       builder: (context, constraints) {
@@ -767,7 +775,7 @@ class _R2VideoPlayerState extends State<R2VideoPlayer> {
                                   Expanded(
                                     child: SliderTheme(
                                       data: SliderTheme.of(context).copyWith(
-                                        trackHeight: 3,
+                                        trackHeight: _hoverPositionMs == null ? 3 : 5,
                                         thumbShape:
                                             const RoundSliderThumbShape(
                                           enabledThumbRadius: 6,
@@ -776,13 +784,14 @@ class _R2VideoPlayerState extends State<R2VideoPlayer> {
                                             const RoundSliderOverlayShape(
                                           overlayRadius: 12,
                                         ),
-                                        activeTrackColor: AppTheme.accentCyan,
-                                        inactiveTrackColor: Colors.white38,
-                                        thumbColor: AppTheme.accentGold,
+                                        activeTrackColor: Colors.transparent,
+                                        inactiveTrackColor: Colors.transparent,
+                                        thumbColor: const Color(0xFFFF0033),
                                       ),
                                       child: MouseRegion(
+                                        key: _progressTrackKey,
                                         onHover: (event) {
-                                          final box = context.findRenderObject() as RenderBox?;
+                                          final box = _progressTrackKey.currentContext?.findRenderObject() as RenderBox?;
                                           if (box != null && durationMs > 0) {
                                             final local = box.globalToLocal(event.position);
                                             final fraction = (local.dx / box.size.width).clamp(0.0, 1.0);
@@ -793,6 +802,18 @@ class _R2VideoPlayerState extends State<R2VideoPlayer> {
                                         child: Stack(
                                           clipBehavior: Clip.none,
                                           children: [
+                                            Positioned.fill(
+                                              child: IgnorePointer(
+                                                child: CustomPaint(
+                                                  painter: _ProgressTrackPainter(
+                                                    activeFraction: durationMs > 0 ? positionMs / durationMs : 0,
+                                                    bufferedFraction: bufferedFraction,
+                                                    ghostFraction: _hoverPositionMs == null || durationMs <= 0 ? null : _hoverPositionMs! / durationMs,
+                                                    expanded: _hoverPositionMs != null,
+                                                  ),
+                                                ),
+                                              ),
+                                            ),
                                             Slider(
                                         min: 0,
                                         max: durationMs > 0
@@ -870,7 +891,10 @@ class _R2VideoPlayerState extends State<R2VideoPlayer> {
                                 spacing: compact ? 2 : 10,
                                 runSpacing: 0,
                                 children: [
-                                  Row(
+                                  MouseRegion(
+                                    onEnter: (_) => setState(() => _volumeHovered = true),
+                                    onExit: (_) => setState(() => _volumeHovered = false),
+                                    child: Row(
                                     mainAxisSize: MainAxisSize.min,
                                     children: [
                                       IconButton(
@@ -914,6 +938,7 @@ class _R2VideoPlayerState extends State<R2VideoPlayer> {
                                         ),
                                       ),
                                     ],
+                                  ),
                                   ),
                                   IconButton(
                                       tooltip: _captionsEnabled
@@ -1100,4 +1125,60 @@ class _CaptionCue {
   final String text;
 
   const _CaptionCue(this.start, this.end, this.text);
+}
+
+class _ProgressTrackPainter extends CustomPainter {
+  final double activeFraction;
+  final double bufferedFraction;
+  final double? ghostFraction;
+  final bool expanded;
+
+  const _ProgressTrackPainter({
+    required this.activeFraction,
+    required this.bufferedFraction,
+    required this.ghostFraction,
+    required this.expanded,
+  });
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final height = expanded ? 5.0 : 3.0;
+    final top = (size.height - height) / 2;
+    final rect = RRect.fromRectAndRadius(
+      Rect.fromLTWH(0, top, size.width, height),
+      Radius.circular(height),
+    );
+    canvas.drawRRect(rect, Paint()..color = const Color(0x66505050));
+    if (bufferedFraction > 0) {
+      canvas.drawRRect(
+        RRect.fromRectAndRadius(
+          Rect.fromLTWH(0, top, size.width * bufferedFraction.clamp(0.0, 1.0), height),
+          Radius.circular(height),
+        ),
+        Paint()..color = const Color(0xFFB8B8B8),
+      );
+    }
+    if (ghostFraction != null) {
+      canvas.drawRect(
+        Rect.fromLTWH(0, top, size.width * ghostFraction!.clamp(0.0, 1.0), height),
+        Paint()..color = Colors.white.withOpacity(0.28),
+      );
+    }
+    if (activeFraction > 0) {
+      canvas.drawRRect(
+        RRect.fromRectAndRadius(
+          Rect.fromLTWH(0, top, size.width * activeFraction.clamp(0.0, 1.0), height),
+          Radius.circular(height),
+        ),
+        Paint()..color = const Color(0xFFFF0033),
+      );
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _ProgressTrackPainter oldDelegate) =>
+      oldDelegate.activeFraction != activeFraction ||
+      oldDelegate.bufferedFraction != bufferedFraction ||
+      oldDelegate.ghostFraction != ghostFraction ||
+      oldDelegate.expanded != expanded;
 }
