@@ -11,8 +11,21 @@ import 'package:engineering_drawing_city/theme/app_theme.dart';
 /// EDC-branded player for lessons stored in the private Cloudflare R2 bucket.
 class R2VideoPlayer extends StatefulWidget {
   final String videoId;
+  final bool autoPlay;
+  final VoidCallback? onAutoPlayStarted;
+  final VoidCallback? onNextVideo;
+  final VoidCallback? onCompleted;
+  final String? nextVideoTitle;
 
-  const R2VideoPlayer({super.key, required this.videoId});
+  const R2VideoPlayer({
+    super.key,
+    required this.videoId,
+    this.autoPlay = false,
+    this.onAutoPlayStarted,
+    this.onNextVideo,
+    this.onCompleted,
+    this.nextVideoTitle,
+  });
 
   @override
   State<R2VideoPlayer> createState() => _R2VideoPlayerState();
@@ -21,14 +34,26 @@ class R2VideoPlayer extends StatefulWidget {
 class _R2VideoPlayerState extends State<R2VideoPlayer> {
   final VideoDeliveryService _delivery = VideoDeliveryService();
   final R2LibraryService _subtitleService = R2LibraryService();
-  List<_CaptionCue> _captions = [];
-  bool _captionsEnabled = true;
+
   VideoPlayerController? _controller;
+  List<_CaptionCue> _captions = [];
   Timer? _hideTimer;
+  Timer? _feedbackTimer;
+  Timer? _autoNextTimer;
+
+  bool _captionsEnabled = true;
   bool _loading = true;
   bool _showControls = true;
   bool _muted = false;
+  bool _showEndScreen = false;
+  bool _endHandled = false;
   String? _error;
+  String? _seekFeedback;
+  double? _doubleTapX;
+  double _volume = 1;
+  double _lastAudibleVolume = 1;
+  double _playbackSpeed = 1;
+  int _autoNextSeconds = 8;
 
   @override
   void initState() {
@@ -37,13 +62,28 @@ class _R2VideoPlayerState extends State<R2VideoPlayer> {
     _loadCaptions();
   }
 
-  Future<void> _loadVideo() async {
-    if (mounted) {
-      setState(() {
-        _loading = true;
-        _error = null;
-      });
+  @override
+  void didUpdateWidget(covariant R2VideoPlayer oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.videoId != widget.videoId) {
+      _autoNextTimer?.cancel();
+      _captions = [];
+      _endHandled = false;
+      _showEndScreen = false;
+      _loadVideo();
+      _loadCaptions();
     }
+  }
+
+  Future<void> _loadVideo() async {
+    if (!mounted) return;
+    setState(() {
+      _loading = true;
+      _error = null;
+      _showEndScreen = false;
+      _endHandled = false;
+    });
+
     VideoPlayerController? next;
     try {
       final playbackUrl = await _delivery.createPlaybackUrl(widget.videoId);
@@ -53,12 +93,15 @@ class _R2VideoPlayerState extends State<R2VideoPlayer> {
       );
       await next.initialize();
       await next.setLooping(false);
-      await next.setVolume(_muted ? 0 : 1);
+      await next.setVolume(_muted ? 0 : _volume);
+      await next.setPlaybackSpeed(_playbackSpeed);
       next.addListener(_onVideoChanged);
+
       if (!mounted) {
         await next.dispose();
         return;
       }
+
       final previous = _controller;
       setState(() {
         _controller = next;
@@ -67,6 +110,16 @@ class _R2VideoPlayerState extends State<R2VideoPlayer> {
       if (previous != null) {
         previous.removeListener(_onVideoChanged);
         await previous.dispose();
+      }
+      if (widget.autoPlay && mounted) {
+        try {
+          await next.play();
+          widget.onAutoPlayStarted?.call();
+          _scheduleHide();
+        } catch (_) {
+          // Browser autoplay policies may require one tap; controls remain visible.
+          if (mounted) setState(() => _showControls = true);
+        }
       }
     } catch (error) {
       if (next != null) await next.dispose();
@@ -78,7 +131,6 @@ class _R2VideoPlayerState extends State<R2VideoPlayer> {
     }
   }
 
-
   Future<void> _loadCaptions() async {
     try {
       final source = await _subtitleService.loadSubtitles(widget.videoId);
@@ -86,7 +138,7 @@ class _R2VideoPlayerState extends State<R2VideoPlayer> {
       final parsed = _parseWebVtt(source);
       if (mounted) setState(() => _captions = parsed);
     } catch (_) {
-      // Captions are optional; video playback must continue if they are unavailable.
+      // Captions are optional; video playback must continue if unavailable.
     }
   }
 
@@ -94,6 +146,7 @@ class _R2VideoPlayerState extends State<R2VideoPlayer> {
     final cues = <_CaptionCue>[];
     final blocks = source.replaceAll('\r', '').split(RegExp(r'\n\s*\n'));
     final timestamp = RegExp(r'(?:(\d{2}):)?(\d{2}):(\d{2})[,.](\d{3})');
+
     Duration? parseTime(String value) {
       final match = timestamp.firstMatch(value.trim());
       if (match == null) return null;
@@ -101,7 +154,12 @@ class _R2VideoPlayerState extends State<R2VideoPlayer> {
       final minutes = int.tryParse(match.group(2) ?? '0') ?? 0;
       final seconds = int.tryParse(match.group(3) ?? '0') ?? 0;
       final milliseconds = int.tryParse(match.group(4) ?? '0') ?? 0;
-      return Duration(hours: hours, minutes: minutes, seconds: seconds, milliseconds: milliseconds);
+      return Duration(
+        hours: hours,
+        minutes: minutes,
+        seconds: seconds,
+        milliseconds: milliseconds,
+      );
     }
 
     for (final block in blocks) {
@@ -112,16 +170,23 @@ class _R2VideoPlayerState extends State<R2VideoPlayer> {
       if (parts.length != 2) continue;
       final start = parseTime(parts[0]);
       final end = parseTime(parts[1].trim().split(RegExp(r'\s+')).first);
-      final text = lines.skip(timingIndex + 1).where((line) => line.isNotEmpty).join('\n');
+      final text = lines
+          .skip(timingIndex + 1)
+          .where((line) => line.isNotEmpty)
+          .join('\n');
       if (start != null && end != null && end > start && text.isNotEmpty) {
-        cues.add(_CaptionCue(start, end, text.replaceAll(RegExp(r'<[^>]*>'), '')));
+        cues.add(
+          _CaptionCue(start, end, text.replaceAll(RegExp(r'<[^>]*>'), '')),
+        );
       }
     }
     return cues;
   }
 
   String? get _activeCaption {
-    if (!_captionsEnabled || _captions.isEmpty || _controller == null) return null;
+    if (!_captionsEnabled || _captions.isEmpty || _controller == null) {
+      return null;
+    }
     final position = _controller!.value.position;
     for (final cue in _captions) {
       if (position >= cue.start && position < cue.end) return cue.text;
@@ -132,37 +197,114 @@ class _R2VideoPlayerState extends State<R2VideoPlayer> {
   void _onVideoChanged() {
     final controller = _controller;
     if (!mounted || controller == null) return;
-    if (controller.value.hasError) {
-      setState(() {
-        _error = 'Playback was interrupted. Check your connection and try again.';
-      });
-    } else {
-      setState(() {});
+    final value = controller.value;
+
+    if (value.hasError) {
+      if (_error == null) {
+        setState(() {
+          _error = 'Playback was interrupted. Check your connection and try again.';
+        });
+      }
+      return;
     }
+
+    if (value.isInitialized &&
+        value.duration > Duration.zero &&
+        value.position >= value.duration &&
+        !value.isPlaying &&
+        !_endHandled) {
+      _handleVideoEnded();
+    }
+
+    setState(() {});
+  }
+
+  void _handleVideoEnded() {
+    if (_endHandled || !mounted) return;
+    _endHandled = true;
+    _hideTimer?.cancel();
+    widget.onCompleted?.call();
+    setState(() {
+      _showEndScreen = true;
+      _showControls = true;
+    });
+
+    if (widget.onNextVideo != null) {
+      _autoNextSeconds = 8;
+      _autoNextTimer?.cancel();
+      _autoNextTimer = Timer.periodic(const Duration(seconds: 1), (timer) {
+        if (!mounted || !_showEndScreen || widget.onNextVideo == null) {
+          timer.cancel();
+          return;
+        }
+        if (_autoNextSeconds <= 1) {
+          timer.cancel();
+          _playNextVideo();
+        } else {
+          setState(() => _autoNextSeconds--);
+        }
+      });
+    }
+  }
+
+  void _playNextVideo() {
+    _autoNextTimer?.cancel();
+    final callback = widget.onNextVideo;
+    if (callback != null && mounted) callback();
+  }
+
+  Future<void> _replay() async {
+    _autoNextTimer?.cancel();
+    final controller = _controller;
+    if (controller == null || !controller.value.isInitialized) return;
+    _endHandled = false;
+    setState(() {
+      _showEndScreen = false;
+      _showControls = true;
+    });
+    await controller.seekTo(Duration.zero);
+    await controller.play();
+    _scheduleHide();
   }
 
   void _scheduleHide() {
     _hideTimer?.cancel();
     _hideTimer = Timer(const Duration(seconds: 4), () {
-      if (mounted && (_controller?.value.isPlaying ?? false)) {
+      if (mounted &&
+          (_controller?.value.isPlaying ?? false) &&
+          !_showEndScreen) {
         setState(() => _showControls = false);
       }
     });
   }
 
   void _toggleControls() {
+    if (_showEndScreen) return;
     setState(() => _showControls = !_showControls);
-    if (_showControls) _scheduleHide();
+    if (_showControls) {
+      _scheduleHide();
+    } else {
+      _hideTimer?.cancel();
+    }
   }
 
   Future<void> _togglePlay() async {
     final controller = _controller;
     if (controller == null) return;
+    if (_showEndScreen) {
+      await _replay();
+      return;
+    }
     if (controller.value.isPlaying) {
       await controller.pause();
       _hideTimer?.cancel();
       if (mounted) setState(() => _showControls = true);
     } else {
+      if (controller.value.duration > Duration.zero &&
+          controller.value.position >= controller.value.duration) {
+        await controller.seekTo(Duration.zero);
+        _endHandled = false;
+      }
       await controller.play();
       _scheduleHide();
     }
@@ -176,48 +318,88 @@ class _R2VideoPlayerState extends State<R2VideoPlayer> {
     final clamped = target < Duration.zero
         ? Duration.zero
         : (target > duration ? duration : target);
+    if (clamped < duration) {
+      _endHandled = false;
+      _autoNextTimer?.cancel();
+      if (mounted) setState(() => _showEndScreen = false);
+    }
     await controller.seekTo(clamped);
     if (mounted) setState(() => _showControls = true);
     _scheduleHide();
   }
 
+  void _showSeekFeedback(String message) {
+    _feedbackTimer?.cancel();
+    setState(() => _seekFeedback = message);
+    _feedbackTimer = Timer(const Duration(milliseconds: 650), () {
+      if (mounted) setState(() => _seekFeedback = null);
+    });
+  }
+
+  Future<void> _setVolume(double value) async {
+    final controller = _controller;
+    final volume = value.clamp(0.0, 1.0).toDouble();
+    _volume = volume;
+    _muted = volume == 0;
+    if (volume > 0) _lastAudibleVolume = volume;
+    if (controller != null) await controller.setVolume(volume);
+    if (mounted) setState(() {});
+  }
+
+  Future<void> _toggleMute() async {
+    await _setVolume(_muted ? _lastAudibleVolume : 0);
+  }
+
+  Future<void> _setSpeed(double speed) async {
+    _playbackSpeed = speed;
+    await _controller?.setPlaybackSpeed(speed);
+    if (mounted) setState(() {});
+  }
+
   Future<void> _openFullscreen() async {
-    await SystemChrome.setPreferredOrientations(const [
-      DeviceOrientation.landscapeLeft,
-      DeviceOrientation.landscapeRight,
-    ]);
-    await SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
+    try {
+      await SystemChrome.setPreferredOrientations(const [
+        DeviceOrientation.landscapeLeft,
+        DeviceOrientation.landscapeRight,
+      ]);
+      await SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
+    } catch (_) {
+      // Browser and some devices do not support orientation/system UI locking.
+    }
     if (!mounted) return;
-    await Navigator.of(context).push(
-      MaterialPageRoute<void>(
-        builder: (context) => Scaffold(
-          backgroundColor: Colors.black,
-          body: SafeArea(
-            child: Center(
-              child: AspectRatio(
-                aspectRatio: _controller?.value.aspectRatio ?? 16 / 9,
+
+    try {
+      await Navigator.of(context).push(
+        MaterialPageRoute<void>(
+          builder: (_) => Scaffold(
+            backgroundColor: Colors.black,
+            body: SafeArea(
+              child: SizedBox.expand(
                 child: _buildPlayerSurface(fullscreen: true),
               ),
             ),
           ),
         ),
-      ),
-    );
-    await SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
-    await SystemChrome.setPreferredOrientations(const [
-      DeviceOrientation.portraitUp,
-      DeviceOrientation.landscapeLeft,
-      DeviceOrientation.landscapeRight,
-    ]);
+      );
+    } finally {
+      try {
+        await SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
+        await SystemChrome.setPreferredOrientations(const [
+          DeviceOrientation.portraitUp,
+          DeviceOrientation.landscapeLeft,
+          DeviceOrientation.landscapeRight,
+        ]);
+      } catch (_) {
+        // Restore best-effort on platforms without orientation support.
+      }
+    }
   }
 
   String _time(Duration value) {
+    final hours = value.inHours;
     final minutes = value.inMinutes.remainder(60).toString().padLeft(2, '0');
     final seconds = value.inSeconds.remainder(60).toString().padLeft(2, '0');
-    final hours = value.inHours;
-    return hours > 0
-        ? '$hours:$minutes:$seconds'
-        : '$minutes:$seconds';
+    return hours > 0 ? '$hours:$minutes:$seconds' : '$minutes:$seconds';
   }
 
   Widget _buildPlayerSurface({bool fullscreen = false}) {
@@ -230,7 +412,10 @@ class _R2VideoPlayerState extends State<R2VideoPlayer> {
         ),
       );
     }
-    if (_error != null || controller == null || !controller.value.isInitialized) {
+
+    if (_error != null ||
+        controller == null ||
+        !controller.value.isInitialized) {
       return ColoredBox(
         color: AppTheme.darkNavy,
         child: Center(
@@ -262,159 +447,384 @@ class _R2VideoPlayerState extends State<R2VideoPlayer> {
 
     final value = controller.value;
     final durationMs = value.duration.inMilliseconds;
-    final positionMs = value.position.inMilliseconds.clamp(0, durationMs > 0 ? durationMs : 0);
-    return GestureDetector(
-      behavior: HitTestBehavior.opaque,
-      onTap: _toggleControls,
-      child: Stack(
-        fit: StackFit.expand,
-        children: [
-          Center(child: VideoPlayer(controller)),
-          if (_activeCaption != null)
-            Positioned(
-              left: 18,
-              right: 18,
-              bottom: _showControls ? 92 : 24,
-              child: IgnorePointer(
-                child: Center(
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
-                    decoration: BoxDecoration(color: Colors.black.withOpacity(0.78), borderRadius: BorderRadius.circular(6)),
-                    child: Text(
-                      _activeCaption!,
-                      textAlign: TextAlign.center,
-                      style: const TextStyle(color: Colors.white, fontSize: 16, height: 1.3, fontWeight: FontWeight.w600),
+    final positionMs = value.position.inMilliseconds
+        .clamp(0, durationMs > 0 ? durationMs : 0)
+        .toDouble();
+
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final compact = constraints.maxWidth < 480;
+        return GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: _toggleControls,
+          onDoubleTapDown: (details) =>
+              _doubleTapX = details.localPosition.dx,
+          onDoubleTap: () {
+            final isForward =
+                (_doubleTapX ?? constraints.maxWidth / 2) >=
+                    constraints.maxWidth / 2;
+            _showSeekFeedback(isForward ? '+10 seconds' : '-10 seconds');
+            _seekBy(isForward ? 10 : -10);
+            _doubleTapX = null;
+          },
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              const ColoredBox(color: Colors.black),
+              Center(
+                child: AspectRatio(
+                  aspectRatio: value.aspectRatio > 0 ? value.aspectRatio : 16 / 9,
+                  child: VideoPlayer(controller),
+                ),
+              ),
+              if (value.isBuffering)
+                const Center(
+                  child: SizedBox(
+                    width: 42,
+                    height: 42,
+                    child: CircularProgressIndicator(
+                      strokeWidth: 3,
+                      color: AppTheme.accentCyan,
                     ),
                   ),
                 ),
-              ),
-            ),
-          if (_showControls || !value.isPlaying)
-            ColoredBox(
-              color: Colors.black.withOpacity(0.18),
-              child: Column(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  if (fullscreen)
-                    Align(
-                      alignment: Alignment.topLeft,
-                      child: IconButton(
-                        tooltip: 'Exit fullscreen',
-                        color: Colors.white,
-                        icon: const Icon(Icons.fullscreen_exit),
-                        onPressed: () => Navigator.of(context).pop(),
-                      ),
-                    )
-                  else
-                    const SizedBox(height: 8),
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      _roundControl(Icons.replay_10, 'Back 10 seconds', () => _seekBy(-10)),
-                      const SizedBox(width: 26),
-                      _roundControl(
-                        value.isPlaying ? Icons.pause : Icons.play_arrow,
-                        value.isPlaying ? 'Pause' : 'Play',
-                        _togglePlay,
-                        large: true,
-                      ),
-                      const SizedBox(width: 26),
-                      _roundControl(Icons.forward_10, 'Forward 10 seconds', () => _seekBy(10)),
-                    ],
-                  ),
-                  Container(
-                    padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
-                    decoration: const BoxDecoration(
-                      gradient: LinearGradient(
-                        begin: Alignment.bottomCenter,
-                        end: Alignment.topCenter,
-                        colors: [Colors.black87, Colors.transparent],
-                      ),
-                    ),
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        SliderTheme(
-                          data: SliderTheme.of(context).copyWith(
-                            trackHeight: 3,
-                            thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 6),
-                            overlayShape: const RoundSliderOverlayShape(overlayRadius: 12),
-                            activeTrackColor: AppTheme.accentCyan,
-                            inactiveTrackColor: Colors.white38,
-                            thumbColor: AppTheme.accentGold,
-                          ),
-                          child: Slider(
-                            min: 0,
-                            max: durationMs > 0 ? durationMs.toDouble() : 1,
-                            value: durationMs > 0 ? positionMs.toDouble() : 0,
-                            onChanged: (value) => controller.seekTo(
-                              Duration(milliseconds: value.round()),
-                            ),
-                            onChangeStart: (_) => _hideTimer?.cancel(),
-                            onChangeEnd: (_) => _scheduleHide(),
+              if (_activeCaption != null)
+                Positioned(
+                  left: 18,
+                  right: 18,
+                  bottom: _showControls ? 112 : 24,
+                  child: IgnorePointer(
+                    child: Center(
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 7,
+                        ),
+                        decoration: BoxDecoration(
+                          color: Colors.black.withOpacity(0.82),
+                          borderRadius: BorderRadius.circular(6),
+                        ),
+                        child: Text(
+                          _activeCaption!,
+                          textAlign: TextAlign.center,
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 16,
+                            height: 1.3,
+                            fontWeight: FontWeight.w600,
                           ),
                         ),
+                      ),
+                    ),
+                  ),
+                ),
+              if (_seekFeedback != null)
+                Positioned.fill(
+                  child: IgnorePointer(
+                    child: Center(
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 18,
+                          vertical: 12,
+                        ),
+                        decoration: BoxDecoration(
+                          color: Colors.black.withOpacity(0.68),
+                          borderRadius: BorderRadius.circular(30),
+                        ),
+                        child: Text(
+                          _seekFeedback!,
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              if (_showEndScreen)
+                Positioned.fill(
+                  child: ColoredBox(
+                    color: Colors.black.withOpacity(0.76),
+                    child: Center(
+                      child: ConstrainedBox(
+                        constraints: const BoxConstraints(maxWidth: 340),
+                        child: Padding(
+                          padding: const EdgeInsets.all(20),
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              const Icon(
+                                Icons.check_circle_outline,
+                                color: AppTheme.accentCyan,
+                                size: 42,
+                              ),
+                              const SizedBox(height: 10),
+                              const Text(
+                                'Lesson finished',
+                                style: TextStyle(
+                                  color: Colors.white,
+                                  fontSize: 20,
+                                  fontWeight: FontWeight.bold,
+                                ),
+                              ),
+                              if (widget.nextVideoTitle != null) ...[
+                                const SizedBox(height: 6),
+                                Text(
+                                  'Up next: ${widget.nextVideoTitle}',
+                                  maxLines: 2,
+                                  overflow: TextOverflow.ellipsis,
+                                  textAlign: TextAlign.center,
+                                  style: const TextStyle(color: Colors.white70),
+                                ),
+                              ],
+                              const SizedBox(height: 18),
+                              Wrap(
+                                alignment: WrapAlignment.center,
+                                spacing: 10,
+                                runSpacing: 10,
+                                children: [
+                                  OutlinedButton.icon(
+                                    onPressed: _replay,
+                                    icon: const Icon(Icons.replay),
+                                    label: const Text('Replay'),
+                                  ),
+                                  if (widget.onNextVideo != null)
+                                    FilledButton.icon(
+                                      onPressed: _playNextVideo,
+                                      icon: const Icon(Icons.skip_next),
+                                      label: Text('Next ($_autoNextSeconds)'),
+                                    ),
+                                ],
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              if (!_showEndScreen && (_showControls || !value.isPlaying))
+                Positioned.fill(
+                  child: ColoredBox(
+                    color: Colors.black.withOpacity(0.22),
+                    child: Column(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Align(
+                          alignment: Alignment.topRight,
+                          child: fullscreen
+                              ? IconButton(
+                                  tooltip: 'Exit fullscreen',
+                                  color: Colors.white,
+                                  icon: const Icon(Icons.fullscreen_exit),
+                                  onPressed: () => Navigator.of(context).pop(),
+                                )
+                              : const SizedBox(height: 8),
+                        ),
                         Row(
+                          mainAxisAlignment: MainAxisAlignment.center,
                           children: [
-                            Text(
-                              '${_time(value.position)} / ${_time(value.duration)}',
-                              style: const TextStyle(color: Colors.white, fontSize: 11),
+                            _roundControl(
+                              Icons.replay_10,
+                              'Back 10 seconds',
+                              () => _seekBy(-10),
                             ),
-                            const Spacer(),
-                            if (_captions.isNotEmpty)
-                              IconButton(
-                                tooltip: _captionsEnabled ? 'Turn captions off' : 'Turn captions on',
-                                visualDensity: VisualDensity.compact,
-                                color: _captionsEnabled ? AppTheme.accentCyan : Colors.white,
-                                onPressed: () => setState(() => _captionsEnabled = !_captionsEnabled),
-                                icon: const Icon(Icons.closed_caption),
-                              ),
-                            PopupMenuButton<double>(
-                              tooltip: 'Volume',
-                              icon: Icon(_muted ? Icons.volume_off : Icons.volume_up, color: Colors.white),
-                              onSelected: (volume) async {
-                                _muted = volume == 0;
-                                await controller.setVolume(volume);
-                                if (mounted) setState(() {});
-                              },
-                              itemBuilder: (_) => const [
-                                PopupMenuItem(value: 0, child: Text('Mute')),
-                                PopupMenuItem(value: 0.25, child: Text('25% volume')),
-                                PopupMenuItem(value: 0.5, child: Text('50% volume')),
-                                PopupMenuItem(value: 0.75, child: Text('75% volume')),
-                                PopupMenuItem(value: 1, child: Text('100% volume')),
-                              ],
+                            const SizedBox(width: 22),
+                            _roundControl(
+                              value.isPlaying ? Icons.pause : Icons.play_arrow,
+                              value.isPlaying ? 'Pause' : 'Play',
+                              _togglePlay,
+                              large: true,
                             ),
-                            PopupMenuButton<double>(
-                              tooltip: 'Playback speed',
-                              icon: const Icon(Icons.speed, color: Colors.white),
-                              onSelected: (speed) => controller.setPlaybackSpeed(speed),
-                              itemBuilder: (_) => const [
-                                PopupMenuItem(value: 0.75, child: Text('0.75×')),
-                                PopupMenuItem(value: 1, child: Text('Normal speed')),
-                                PopupMenuItem(value: 1.25, child: Text('1.25×')),
-                                PopupMenuItem(value: 1.5, child: Text('1.5×')),
-                                PopupMenuItem(value: 2, child: Text('2×')),
-                              ],
+                            const SizedBox(width: 22),
+                            _roundControl(
+                              Icons.forward_10,
+                              'Forward 10 seconds',
+                              () => _seekBy(10),
                             ),
-                            if (!fullscreen)
-                              IconButton(
-                                tooltip: 'Fullscreen',
-                                visualDensity: VisualDensity.compact,
-                                color: Colors.white,
-                                onPressed: _openFullscreen,
-                                icon: const Icon(Icons.fullscreen),
-                              ),
                           ],
+                        ),
+                        Container(
+                          padding: EdgeInsets.fromLTRB(
+                            compact ? 8 : 16,
+                            8,
+                            compact ? 8 : 16,
+                            8,
+                          ),
+                          decoration: const BoxDecoration(
+                            gradient: LinearGradient(
+                              begin: Alignment.bottomCenter,
+                              end: Alignment.topCenter,
+                              colors: [Colors.black87, Colors.transparent],
+                            ),
+                          ),
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Row(
+                                children: [
+                                  Text(
+                                    _time(value.position),
+                                    style: const TextStyle(
+                                      color: Colors.white,
+                                      fontSize: 11,
+                                    ),
+                                  ),
+                                  Expanded(
+                                    child: SliderTheme(
+                                      data: SliderTheme.of(context).copyWith(
+                                        trackHeight: 3,
+                                        thumbShape:
+                                            const RoundSliderThumbShape(
+                                          enabledThumbRadius: 6,
+                                        ),
+                                        overlayShape:
+                                            const RoundSliderOverlayShape(
+                                          overlayRadius: 12,
+                                        ),
+                                        activeTrackColor: AppTheme.accentCyan,
+                                        inactiveTrackColor: Colors.white38,
+                                        thumbColor: AppTheme.accentGold,
+                                      ),
+                                      child: Slider(
+                                        min: 0,
+                                        max: durationMs > 0
+                                            ? durationMs.toDouble()
+                                            : 1,
+                                        value: durationMs > 0 ? positionMs : 0,
+                                        onChanged: (position) {
+                                          _autoNextTimer?.cancel();
+                                          _endHandled = false;
+                                          controller.seekTo(
+                                            Duration(
+                                              milliseconds: position.round(),
+                                            ),
+                                          );
+                                        },
+                                        onChangeStart: (_) =>
+                                            _hideTimer?.cancel(),
+                                        onChangeEnd: (_) => _scheduleHide(),
+                                      ),
+                                    ),
+                                  ),
+                                  Text(
+                                    _time(value.duration),
+                                    style: const TextStyle(
+                                      color: Colors.white,
+                                      fontSize: 11,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                              Wrap(
+                                alignment: WrapAlignment.spaceBetween,
+                                crossAxisAlignment: WrapCrossAlignment.center,
+                                spacing: compact ? 2 : 10,
+                                runSpacing: 0,
+                                children: [
+                                  Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      IconButton(
+                                        tooltip: _muted ? 'Unmute' : 'Mute',
+                                        visualDensity: VisualDensity.compact,
+                                        color: Colors.white,
+                                        onPressed: _toggleMute,
+                                        icon: Icon(
+                                          _muted || _volume == 0
+                                              ? Icons.volume_off
+                                              : _volume < 0.5
+                                                  ? Icons.volume_down
+                                                  : Icons.volume_up,
+                                        ),
+                                      ),
+                                      SizedBox(
+                                        width: compact ? 76 : 128,
+                                        child: Slider(
+                                          min: 0,
+                                          max: 1,
+                                          value: _volume,
+                                          onChanged: _setVolume,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                  if (_captions.isNotEmpty)
+                                    IconButton(
+                                      tooltip: _captionsEnabled
+                                          ? 'Turn captions off'
+                                          : 'Turn captions on',
+                                      visualDensity: VisualDensity.compact,
+                                      color: _captionsEnabled
+                                          ? AppTheme.accentCyan
+                                          : Colors.white,
+                                      onPressed: () => setState(
+                                        () => _captionsEnabled =
+                                            !_captionsEnabled,
+                                      ),
+                                      icon: const Icon(Icons.closed_caption),
+                                    ),
+                                  PopupMenuButton<double>(
+                                    tooltip: 'Playback speed',
+                                    initialValue: _playbackSpeed,
+                                    icon: const Icon(
+                                      Icons.speed,
+                                      color: Colors.white,
+                                    ),
+                                    onSelected: _setSpeed,
+                                    itemBuilder: (_) => const [
+                                      PopupMenuItem(
+                                        value: 0.5,
+                                        child: Text('0.5×'),
+                                      ),
+                                      PopupMenuItem(
+                                        value: 0.75,
+                                        child: Text('0.75×'),
+                                      ),
+                                      PopupMenuItem(
+                                        value: 1,
+                                        child: Text('Normal speed'),
+                                      ),
+                                      PopupMenuItem(
+                                        value: 1.25,
+                                        child: Text('1.25×'),
+                                      ),
+                                      PopupMenuItem(
+                                        value: 1.5,
+                                        child: Text('1.5×'),
+                                      ),
+                                      PopupMenuItem(
+                                        value: 1.75,
+                                        child: Text('1.75×'),
+                                      ),
+                                      PopupMenuItem(
+                                        value: 2,
+                                        child: Text('2×'),
+                                      ),
+                                    ],
+                                  ),
+                                  if (!fullscreen)
+                                    IconButton(
+                                      tooltip: 'Fullscreen',
+                                      visualDensity: VisualDensity.compact,
+                                      color: Colors.white,
+                                      onPressed: _openFullscreen,
+                                      icon: const Icon(Icons.fullscreen),
+                                    ),
+                                ],
+                              ),
+                            ],
+                          ),
                         ),
                       ],
                     ),
                   ),
-                ],
-              ),
-            ),
-        ],
-      ),
+                ),
+            ],
+          ),
+        );
+      },
     );
   }
 
@@ -439,7 +849,8 @@ class _R2VideoPlayerState extends State<R2VideoPlayer> {
 
   @override
   Widget build(BuildContext context) {
-    final aspect = _controller?.value.isInitialized == true
+    final aspect = _controller?.value.isInitialized == true &&
+            _controller!.value.aspectRatio > 0
         ? _controller!.value.aspectRatio
         : 16 / 9;
     return ClipRRect(
@@ -454,6 +865,8 @@ class _R2VideoPlayerState extends State<R2VideoPlayer> {
   @override
   void dispose() {
     _hideTimer?.cancel();
+    _feedbackTimer?.cancel();
+    _autoNextTimer?.cancel();
     _controller?.removeListener(_onVideoChanged);
     _controller?.dispose();
     SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
@@ -470,5 +883,6 @@ class _CaptionCue {
   final Duration start;
   final Duration end;
   final String text;
+
   const _CaptionCue(this.start, this.end, this.text);
 }
