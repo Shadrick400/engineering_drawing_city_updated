@@ -224,7 +224,7 @@ export default {
         const p = { id, userId: uid, provider, gateway: gatewayName, clientPlatform, providerReference: "edc_" + crypto.randomUUID(),
           phone, phoneLast4: phone.slice(-4), requestId, status: "pending",
           providerStatus: "initiating", createdAt: new Date().toISOString() };
-        const lock = await env.PAYMENTS.prepare("INSERT OR IGNORE INTO payments (id,user_id,provider,gateway,provider_ref,phone_last4,request_id,status,provider_status,created_at) VALUES (?,?,?,?,?,?,?,?,?,?)")
+        const lock = await env.PAYMENTS.prepare("INSERT OR IGNORE INTO payments (id,user_id,provider,gateway,client_platform,provider_ref,phone_last4,request_id,status,provider_status,created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?)")
           .bind(p.id, uid, provider, gatewayName, clientPlatform, p.providerReference, p.phoneLast4, requestId, p.status, p.providerStatus, p.createdAt).run();
         if (!lock.meta.changes) {
           const saved = await env.PAYMENTS.prepare("SELECT * FROM payments WHERE id=?").bind(id).first();
