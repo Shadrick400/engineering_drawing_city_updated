@@ -47,6 +47,9 @@ class _R2VideoPlayerState extends State<R2VideoPlayer> {
   bool _muted = false;
   bool _showEndScreen = false;
   bool _endHandled = false;
+  bool _seekInProgress = false;
+  Duration? _queuedSeekTarget;
+  Duration? _scrubPosition;
   String? _error;
   String? _seekFeedback;
   double? _doubleTapX;
@@ -314,18 +317,51 @@ class _R2VideoPlayerState extends State<R2VideoPlayer> {
     final controller = _controller;
     if (controller == null || !controller.value.isInitialized) return;
     final target = controller.value.position + Duration(seconds: seconds);
+    await _seekTo(target);
+  }
+
+  /// Serializes seeks and briefly pauses playback while the browser decodes the
+  /// target frame. This prevents Chromium from continuing audio while its video
+  /// frame is still waiting for a seek/decode operation to finish.
+  Future<void> _seekTo(Duration requestedPosition) async {
+    final controller = _controller;
+    if (controller == null || !controller.value.isInitialized) return;
     final duration = controller.value.duration;
-    final clamped = target < Duration.zero
+    final target = requestedPosition < Duration.zero
         ? Duration.zero
-        : (target > duration ? duration : target);
-    if (clamped < duration) {
+        : (requestedPosition > duration ? duration : requestedPosition);
+    _queuedSeekTarget = target;
+    if (target < duration) {
       _endHandled = false;
       _autoNextTimer?.cancel();
       if (mounted) setState(() => _showEndScreen = false);
     }
-    await controller.seekTo(clamped);
-    if (mounted) setState(() => _showControls = true);
-    _scheduleHide();
+    if (_seekInProgress) return;
+
+    _seekInProgress = true;
+    final resumePlayback = controller.value.isPlaying;
+    try {
+      if (resumePlayback) await controller.pause();
+      while (_queuedSeekTarget != null && mounted) {
+        final nextTarget = _queuedSeekTarget!;
+        _queuedSeekTarget = null;
+        await controller.seekTo(nextTarget);
+      }
+      if (resumePlayback && mounted && controller.value.isInitialized) {
+        await controller.play();
+      }
+    } catch (_) {
+      if (mounted) {
+        setState(() => _error = 'Seeking failed. Please try again.');
+      }
+    } finally {
+      _seekInProgress = false;
+      _scrubPosition = null;
+      if (mounted) {
+        setState(() => _showControls = true);
+        _scheduleHide();
+      }
+    }
   }
 
   void _showSeekFeedback(String message) {
@@ -692,19 +728,27 @@ class _R2VideoPlayerState extends State<R2VideoPlayer> {
                                         max: durationMs > 0
                                             ? durationMs.toDouble()
                                             : 1,
-                                        value: durationMs > 0 ? positionMs : 0,
+                                        value: durationMs > 0
+                                            ? (_scrubPosition?.inMilliseconds
+                                                    .clamp(0, durationMs)
+                                                    .toDouble() ?? positionMs)
+                                            : 0,
                                         onChanged: (position) {
-                                          _autoNextTimer?.cancel();
-                                          _endHandled = false;
-                                          controller.seekTo(
-                                            Duration(
+                                          setState(() {
+                                            _scrubPosition = Duration(
                                               milliseconds: position.round(),
-                                            ),
-                                          );
+                                            );
+                                          });
                                         },
-                                        onChangeStart: (_) =>
-                                            _hideTimer?.cancel(),
-                                        onChangeEnd: (_) => _scheduleHide(),
+                                        onChangeStart: (_) {
+                                          _hideTimer?.cancel();
+                                          _scrubPosition = controller.value.position;
+                                        },
+                                        onChangeEnd: (position) {
+                                          _seekTo(Duration(
+                                            milliseconds: position.round(),
+                                          ));
+                                        },
                                       ),
                                     ),
                                   ),
