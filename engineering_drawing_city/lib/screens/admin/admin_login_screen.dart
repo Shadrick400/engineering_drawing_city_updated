@@ -440,7 +440,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen>
                     child: Row(children: [
                       Icon(Icons.edit_outlined, size: 20),
                       SizedBox(width: 10),
-                      Text('Edit title and description'),
+                      Text('Edit title, description and thumbnail'),
                     ]),
                   ),
                   PopupMenuItem(
