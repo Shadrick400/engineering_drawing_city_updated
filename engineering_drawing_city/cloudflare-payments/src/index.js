@@ -1,3 +1,4 @@
+import { createPaymentGateway, paymentMatchesConfirmation } from "./gateways.js";
 function corsHeaders(env, origin) {
   const allowedOrigins = String(env.ALLOWED_ORIGINS || "")
     .split(",")
@@ -89,7 +90,8 @@ export function addOneCalendarMonth(value) {
 }
 function paymentFields(p) {
   return { userId: fsString(p.userId), amount: fsInt(50), paymentReference: fsString(p.provider + " mobile-money push"),
-    provider: fsString(p.provider), providerReference: fsString(p.providerReference), phoneLast4: fsString(p.phoneLast4),
+    provider: fsString(p.provider), gateway: fsString(p.gateway || "lipila"),
+    providerReference: fsString(p.providerReference), phoneLast4: fsString(p.phoneLast4),
     status: fsString(p.status), providerStatus: fsString(p.providerStatus), requestId: fsString(p.requestId),
     submittedAt: fsTimestamp(p.createdAt), paymentMethod: fsString("mobile_money_push") };
 }
@@ -136,67 +138,6 @@ async function savedPhoneForUser(env, uid) {
   return normalizePhone(savedPhone);
 }
 
-async function providerFetch(url, options) {
-  const response = await fetch(url, options);
-  const body = await response.json().catch(() => ({}));
-  if (!response.ok) {
-    const error = new Error("Mobile-money provider rejected the request.");
-    error.status = response.status;
-    throw error;
-  }
-  return { status: response.status, body };
-}
-async function mtnToken(env) {
-  const base = env.MTN_API_BASE;
-  if (!base || String(base).startsWith("SET_")) throw new Error("MTN API base URL is not configured.");
-  const basic = btoa(env.MTN_COLLECTION_API_USER + ":" + env.MTN_COLLECTION_API_KEY);
-  const result = await providerFetch(base + "/collection/token/", { method: "POST", headers: {
-    Authorization: "Basic " + basic, "Ocp-Apim-Subscription-Key": env.MTN_COLLECTION_SUBSCRIPTION_KEY,
-  }});
-  if (!result.body.access_token) throw new Error("MTN authentication failed");
-  return { token: result.body.access_token, base };
-}
-async function startProvider(env, p, phone) {
-  if (p.provider === "MTN") {
-    const { token, base } = await mtnToken(env);
-    const result = await providerFetch(base + "/collection/v1_0/requesttopay", { method: "POST", headers: {
-      Authorization: "Bearer " + token, "X-Reference-Id": p.providerReference,
-      "X-Target-Environment": env.MTN_TARGET_ENVIRONMENT,
-      "Ocp-Apim-Subscription-Key": env.MTN_COLLECTION_SUBSCRIPTION_KEY, "Content-Type": "application/json",
-    }, body: JSON.stringify({ amount: "50", currency: "ZMW", externalId: p.id,
-      payer: { partyIdType: "MSISDN", partyId: phone },
-      payerMessage: "Engineering Drawing City subscription", payeeNote: "K50 subscription for 30 days" }) });
-    if (result.status !== 202) throw new Error("MTN did not accept the payment request");
-    return;
-  }
-  const base = env.AIRTEL_API_BASE;
-  if (!base || String(base).startsWith("SET_")) throw new Error("Airtel API base URL is not configured.");
-  const auth = await providerFetch(base + "/auth/oauth2/token", { method: "POST", headers: { "Content-Type": "application/json", Accept: "application/json" },
-    body: JSON.stringify({ client_id: env.AIRTEL_CLIENT_ID, client_secret: env.AIRTEL_CLIENT_SECRET, grant_type: "client_credentials" }) });
-  if (!auth.body.access_token) throw new Error("Airtel authentication failed");
-  const result = await providerFetch(base + "/merchant/v1/payments/", { method: "POST", headers: {
-    Authorization: "Bearer " + auth.body.access_token, "Content-Type": "application/json", Accept: "application/json", "X-Country": "ZM", "X-Currency": "ZMW",
-  }, body: JSON.stringify({ reference: p.providerReference, subscriber: { country: "ZM", currency: "ZMW", msisdn: phone },
-    transaction: { amount: 50, country: "ZM", currency: "ZMW", id: p.providerReference } }) });
-  const code = result.body?.data?.transaction?.status_code;
-  if (result.status !== 200 || (code && !["TS", "SUCCESS", "SUCCESSFUL"].includes(String(code).toUpperCase()))) throw new Error("Airtel did not accept the payment request");
-}
-async function providerStatus(env, p) {
-  if (p.provider === "MTN") {
-    const { token, base } = await mtnToken(env);
-    return (await providerFetch(base + "/collection/v1_0/requesttopay/" + encodeURIComponent(p.providerReference), {
-      headers: { Authorization: "Bearer " + token, "X-Target-Environment": env.MTN_TARGET_ENVIRONMENT, "Ocp-Apim-Subscription-Key": env.MTN_COLLECTION_SUBSCRIPTION_KEY },
-    })).body;
-  }
-  const base = env.AIRTEL_API_BASE;
-  if (!base || String(base).startsWith("SET_")) throw new Error("Airtel API base URL is not configured.");
-  const auth = await providerFetch(base + "/auth/oauth2/token", { method: "POST", headers: { "Content-Type": "application/json", Accept: "application/json" },
-    body: JSON.stringify({ client_id: env.AIRTEL_CLIENT_ID, client_secret: env.AIRTEL_CLIENT_SECRET, grant_type: "client_credentials" }) });
-  const body = (await providerFetch(base + "/standard/v1/payments/" + encodeURIComponent(p.providerReference), {
-    headers: { Authorization: "Bearer " + auth.body.access_token, Accept: "application/json", "X-Country": "ZM", "X-Currency": "ZMW" },
-  })).body;
-  return body?.data?.transaction || body?.transaction || body?.data || body;
-}
 export function isSubscriptionActive(document, now = Date.now()) {
   const fields = document?.fields || {};
   const status = fields.status?.stringValue ?? fields.status;
@@ -241,12 +182,13 @@ export default {
         const data = await request.json();
         const provider = String(data.provider || "").toUpperCase();
         if (!["MTN", "AIRTEL"].includes(provider)) return reject("Select Airtel Money or MTN MoMo.");
-        const requiredSecrets = provider === "MTN"
-          ? ["MTN_COLLECTION_SUBSCRIPTION_KEY", "MTN_COLLECTION_API_USER", "MTN_COLLECTION_API_KEY", "MTN_API_BASE", "MTN_TARGET_ENVIRONMENT"]
-          : ["AIRTEL_CLIENT_ID", "AIRTEL_CLIENT_SECRET", "AIRTEL_API_BASE"];
+        const gatewayName = String(env.PAYMENT_GATEWAY || "lipila").toLowerCase();
+        const requiredSecrets = gatewayName === "lenco"
+          ? ["LENCO_API_TOKEN", "LENCO_API_BASE"]
+          : ["LIPILA_API_KEY", "LIPILA_WALLET_ID", "LIPILA_API_BASE"];
         const missingSecrets = requiredSecrets.filter(key => !env[key] || String(env[key]).startsWith("SET_"));
-        if (!env.FIREBASE_SERVICE_ACCOUNT_JSON || !env.FIREBASE_WEB_API_KEY || missingSecrets.length) {
-          return reject("Payment provider configuration is incomplete. No payment request was sent.", 503);
+        if (!["lipila", "lenco"].includes(gatewayName) || !env.FIREBASE_SERVICE_ACCOUNT_JSON || !env.FIREBASE_WEB_API_KEY || missingSecrets.length) {
+          return reject("Payment gateway configuration is incomplete. No payment request was sent.", 503);
         }
         let currentSubscription = null;
         try {
@@ -278,10 +220,11 @@ export default {
           const lock = await env.PAYMENTS.prepare("SELECT payment_id FROM user_locks WHERE user_id=?").bind(uid).first();
           return respond({ paymentId: lock?.payment_id || id, status: "pending", alreadyRequested: true });
         }
-        const p = { id, userId: uid, provider, providerReference: crypto.randomUUID(), phoneLast4: phone.slice(-4),
-          requestId, status: "pending", providerStatus: "initiating", createdAt: new Date().toISOString() };
-        const lock = await env.PAYMENTS.prepare("INSERT OR IGNORE INTO payments (id,user_id,provider,provider_ref,phone_last4,request_id,status,provider_status,created_at) VALUES (?,?,?,?,?,?,?,?,?)")
-          .bind(p.id, uid, provider, p.providerReference, p.phoneLast4, requestId, p.status, p.providerStatus, p.createdAt).run();
+        const p = { id, userId: uid, provider, gateway: gatewayName, providerReference: "edc_" + crypto.randomUUID(),
+          phone, phoneLast4: phone.slice(-4), requestId, status: "pending",
+          providerStatus: "initiating", createdAt: new Date().toISOString() };
+        const lock = await env.PAYMENTS.prepare("INSERT OR IGNORE INTO payments (id,user_id,provider,gateway,provider_ref,phone_last4,request_id,status,provider_status,created_at) VALUES (?,?,?,?,?,?,?,?,?,?)")
+          .bind(p.id, uid, provider, gatewayName, p.providerReference, p.phoneLast4, requestId, p.status, p.providerStatus, p.createdAt).run();
         if (!lock.meta.changes) {
           const saved = await env.PAYMENTS.prepare("SELECT * FROM payments WHERE id=?").bind(id).first();
           return respond({ paymentId: saved?.id || id, status: saved?.status || "pending", alreadyRequested: true });
@@ -294,7 +237,7 @@ export default {
           throw e;
         }
         try {
-          await startProvider(env, p, phone);
+          await createPaymentGateway(env).initiate(p, phone);
           p.providerStatus = "pending";
           await env.PAYMENTS.prepare("UPDATE payments SET provider_status=? WHERE id=?").bind("pending", id).run();
           return respond({ paymentId: id, status: "pending", alreadyRequested: false });
@@ -333,15 +276,15 @@ export default {
           return respond({ status: "rejected" });
         }
         if (p.status !== "pending") return respond({ status: p.status });
-        const payment = { id: p.id, userId: uid, provider: p.provider, providerReference: p.provider_ref,
-          phoneLast4: p.phone_last4, requestId: p.request_id, status: p.status, providerStatus: p.provider_status, createdAt: p.created_at };
+        const payment = { id: p.id, userId: uid, provider: p.provider, gateway: p.gateway || "lipila",
+          providerReference: p.provider_ref, phone: await savedPhoneForUser(env, uid), phoneLast4: p.phone_last4,
+          requestId: p.request_id, status: p.status, providerStatus: p.provider_status, createdAt: p.created_at };
         let result;
-        try { result = await providerStatus(env, payment); } catch (_) { return respond({ status: "pending" }); }
-        const status = normalizeStatus(result.status || result.status_code);
+        try { result = await createPaymentGateway({ ...env, PAYMENT_GATEWAY: payment.gateway }).status(payment); }
+        catch (_) { return respond({ status: "pending" }); }
+        const status = result.status;
         if (status === "successful") {
-          const amount = Number(result.amount ?? result.transaction?.amount);
-          const currency = String(result.currency ?? result.transaction?.currency ?? "").toUpperCase();
-          if (amount !== 50 || currency !== "ZMW") return reject("Provider confirmation did not match K50 ZMW. Payment is held for review.", 409);
+          if (!paymentMatchesConfirmation(payment, result)) return reject("Gateway confirmation did not match this K50 ZMW payment. It is held for review.", 409);
           const approvedAt = p.approved_at || new Date().toISOString();
           await env.PAYMENTS.prepare("UPDATE payments SET approved_at=COALESCE(approved_at,?) WHERE id=? AND user_id=?").bind(approvedAt, id, uid).run();
           await saveSubscription(env, uid, id, approvedAt);
