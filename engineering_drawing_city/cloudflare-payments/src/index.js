@@ -156,6 +156,136 @@ export function normalizeStatus(value) {
   return "pending";
 }
 
+
+async function syncRejectedPayment(env, p) {
+  await upsertDocument(env, "payments", p.id, {
+    ...paymentFields({
+      userId: p.user_id, provider: p.provider, gateway: p.gateway || "lipila",
+      providerReference: p.provider_ref, phoneLast4: p.phone_last4,
+      requestId: p.request_id, status: "rejected", providerStatus: "failed",
+      createdAt: p.created_at,
+    }),
+  });
+  await env.PAYMENTS.prepare("UPDATE payments SET firestore_synced_at=COALESCE(firestore_synced_at,?),payer_phone=NULL WHERE id=? AND status='rejected'").bind(new Date().toISOString(), p.id).run();
+  await env.PAYMENTS.prepare("DELETE FROM user_locks WHERE user_id=? AND payment_id=?").bind(p.user_id, p.id).run();
+}
+
+async function syncApprovedPayment(env, p) {
+  const approvedAt = p.approved_at || new Date().toISOString();
+  await saveSubscription(env, p.user_id, p.id, approvedAt);
+  await upsertDocument(env, "payments", p.id, {
+    ...paymentFields({ ...p, userId: p.user_id, provider: p.provider, gateway: p.gateway || "lipila",
+      providerReference: p.provider_ref, phoneLast4: p.phone_last4, requestId: p.request_id,
+      status: "approved", providerStatus: "successful", createdAt: p.created_at }),
+    reviewedAt: fsTimestamp(approvedAt),
+    reviewedBy: fsString("verified-provider"),
+  });
+  await env.PAYMENTS.prepare("UPDATE payments SET firestore_synced_at=COALESCE(firestore_synced_at,?) WHERE id=? AND status='approved'").bind(new Date().toISOString(), p.id).run();
+  await env.PAYMENTS.prepare("DELETE FROM user_locks WHERE user_id=? AND payment_id=?").bind(p.user_id, p.id).run();
+  return "approved";
+}
+
+async function reconcilePayment(env, p) {
+  if (p.status === "approved") return syncApprovedPayment(env, p);
+  if (p.status === "rejected") {
+    await syncRejectedPayment(env, p);
+    return "rejected";
+  }
+  if (p.status !== "pending") return p.status;
+
+  const phone = p.payer_phone || await savedPhoneForUser(env, p.user_id);
+  const payment = {
+    id: p.id, userId: p.user_id, provider: p.provider, gateway: p.gateway || "lipila",
+    providerReference: p.provider_ref, phone, phoneLast4: p.phone_last4,
+    requestId: p.request_id, status: p.status, providerStatus: p.provider_status,
+    createdAt: p.created_at,
+  };
+  const result = await createPaymentGateway(
+    { ...env, PAYMENT_GATEWAY: payment.gateway },
+    p.client_platform || "web",
+  ).status(payment);
+
+  if (result.status === "successful") {
+    if (!paymentMatchesConfirmation(payment, result)) {
+      await env.PAYMENTS.prepare("UPDATE payments SET provider_status='review' WHERE id=? AND status='pending'").bind(p.id).run();
+      await upsertDocument(env, "payments", p.id, {
+        ...paymentFields({ ...payment, status: "pending", providerStatus: "review" }),
+      });
+      return "review";
+    }
+    const approvedAt = p.approved_at || new Date().toISOString();
+    await env.PAYMENTS.prepare(
+      "UPDATE payments SET status='approved',provider_status='successful',approved_at=COALESCE(approved_at,?),payer_phone=NULL WHERE id=? AND user_id=? AND status='pending'",
+    ).bind(approvedAt, p.id, p.user_id).run();
+    const latest = await env.PAYMENTS.prepare("SELECT * FROM payments WHERE id=? AND user_id=?").bind(p.id, p.user_id).first();
+    if (latest?.status === "approved") return syncApprovedPayment(env, latest);
+    return latest?.status || "pending";
+  }
+
+  if (result.status === "failed") {
+    await env.PAYMENTS.prepare(
+      "UPDATE payments SET status='rejected',provider_status='failed',payer_phone=NULL WHERE id=? AND user_id=? AND status='pending'",
+    ).bind(p.id, p.user_id).run();
+    const latest = await env.PAYMENTS.prepare("SELECT * FROM payments WHERE id=? AND user_id=?").bind(p.id, p.user_id).first();
+    if (latest?.status === "rejected") return syncRejectedPayment(env, latest);
+    if (latest?.status === "approved") return syncApprovedPayment(env, latest);
+    return latest?.status || "pending";
+  }
+
+  await env.PAYMENTS.prepare("UPDATE payments SET provider_status='pending' WHERE id=? AND status='pending'").bind(p.id).run();
+  await upsertDocument(env, "payments", p.id, {
+    ...paymentFields({ ...payment, status: "pending", providerStatus: "pending" }),
+  });
+  return "pending";
+}
+
+async function reconcileOutstanding(env) {
+  if (!env.PAYMENTS || !env.FIREBASE_SERVICE_ACCOUNT_JSON || !env.FIREBASE_PROJECT_ID) return;
+  const rows = await env.PAYMENTS.prepare(
+    "SELECT * FROM payments WHERE status='pending' OR (status IN ('approved','rejected') AND firestore_synced_at IS NULL) ORDER BY COALESCE(last_checked_at,created_at) ASC LIMIT 50",
+  ).all();
+  for (const payment of rows.results || []) {
+    try {
+      await reconcilePayment(env, payment);
+    } catch (error) {
+      // Keep the record available for the next scheduled retry. Never infer success from an error.
+      console.error("Payment reconciliation failed", payment.id, error?.message || "unknown error");
+    } finally {
+      await env.PAYMENTS.prepare("UPDATE payments SET last_checked_at=? WHERE id=?").bind(new Date().toISOString(), payment.id).run().catch(() => {});
+    }
+  }
+}
+
+async function handleLipilaWebhook(request, env) {
+  let event;
+  try {
+    const raw = await request.text();
+    if (raw.length > 32768) return fail("Webhook payload too large.", 413);
+    event = JSON.parse(raw);
+  } catch (_) {
+    return fail("Invalid webhook payload.", 400);
+  }
+  const data = event?.data || event || {};
+  const references = [
+    data.reference, data.identifier, data.referenceId,
+    event?.reference, event?.identifier, event?.referenceId,
+  ].filter(value => typeof value === "string" && value.length > 0);
+  if (!references.length) return json({ received: true, matched: false }, 200);
+  let payment = null;
+  for (const reference of [...new Set(references)]) {
+    payment = await env.PAYMENTS.prepare("SELECT * FROM payments WHERE provider_ref=? AND gateway='lipila'").bind(reference).first();
+    if (payment) break;
+  }
+  if (!payment) return json({ received: true, matched: false }, 200);
+  try {
+    const status = await reconcilePayment(env, payment);
+    return json({ received: true, matched: true, status }, 200);
+  } catch (error) {
+    console.error("Lipila webhook reconciliation failed", payment.id, error?.message || "unknown error");
+    return fail("Payment status could not yet be verified. Lipila may retry this callback.", 503);
+  }
+}
+
 export default {
   async fetch(request, env) {
     const origin = request.headers.get("Origin");
@@ -169,8 +299,15 @@ export default {
       return new Response("Origin not allowed", { status: 403 });
     }
     if (request.method === "OPTIONS") return new Response(null, { status: 204, headers });
-    if (request.method !== "POST") return reject("POST required", 405);
     const url = new URL(request.url);
+    if (url.pathname === "/webhooks/lipila") {
+      if (request.method !== "POST") return json({ error: "POST required" }, 405);
+      if (!env.PAYMENTS || !env.LIPILA_WEB_API_KEY || !env.LIPILA_WALLET_ID) {
+        return json({ error: "Webhook verification is not configured." }, 503);
+      }
+      return handleLipilaWebhook(request, env);
+    }
+    if (request.method !== "POST") return reject("POST required", 405);
     if (["/payments/initiate", "/payments/status"].includes(url.pathname)
       && env.PAYMENTS_ENABLED !== "true") {
       return reject("Mobile-money payments are not enabled yet. Merchant onboarding and sandbox verification are still required.", 503);
@@ -224,8 +361,8 @@ export default {
         const p = { id, userId: uid, provider, gateway: gatewayName, clientPlatform, providerReference: "edc_" + crypto.randomUUID(),
           phone, phoneLast4: phone.slice(-4), requestId, status: "pending",
           providerStatus: "initiating", createdAt: new Date().toISOString() };
-        const lock = await env.PAYMENTS.prepare("INSERT OR IGNORE INTO payments (id,user_id,provider,gateway,client_platform,provider_ref,phone_last4,request_id,status,provider_status,created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?)")
-          .bind(p.id, uid, provider, gatewayName, clientPlatform, p.providerReference, p.phoneLast4, requestId, p.status, p.providerStatus, p.createdAt).run();
+        const lock = await env.PAYMENTS.prepare("INSERT OR IGNORE INTO payments (id,user_id,provider,gateway,client_platform,provider_ref,phone_last4,payer_phone,request_id,status,provider_status,created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)")
+          .bind(p.id, uid, provider, gatewayName, clientPlatform, p.providerReference, p.phoneLast4, p.phone, requestId, p.status, p.providerStatus, p.createdAt).run();
         if (!lock.meta.changes) {
           const saved = await env.PAYMENTS.prepare("SELECT * FROM payments WHERE id=?").bind(id).first();
           return respond({ paymentId: saved?.id || id, status: saved?.status || "pending", alreadyRequested: true });
@@ -260,53 +397,21 @@ export default {
         const id = String(data.paymentId || "");
         const p = await env.PAYMENTS.prepare("SELECT * FROM payments WHERE id=? AND user_id=?").bind(id, uid).first();
         if (!p) return reject("Payment request not found.", 404);
-        if (p.status === "approved" && p.approved_at) {
-          await saveSubscription(env, uid, id, p.approved_at);
-          await firestore(env, "payments/" + encodeURIComponent(id), "PATCH", { fields: {
-            status: fsString("approved"), providerStatus: fsString("successful"),
-            reviewedAt: fsTimestamp(p.approved_at), reviewedBy: fsString("verified-provider"),
-          }});
-          await env.PAYMENTS.prepare("DELETE FROM user_locks WHERE user_id=? AND payment_id=?").bind(uid, id).run();
-          return respond({ status: "approved" });
+        try {
+          const status = await reconcilePayment(env, p);
+          return respond({ status });
+        } catch (error) {
+          console.error("Payment status check failed", p.id, error?.message || "unknown error");
+          return respond({ status: "pending" });
         }
-        if (p.status === "rejected") {
-          await firestore(env, "payments/" + encodeURIComponent(id), "PATCH", { fields: {
-            status: fsString("rejected"), providerStatus: fsString("failed"),
-          }});
-          await env.PAYMENTS.prepare("DELETE FROM user_locks WHERE user_id=? AND payment_id=?").bind(uid, id).run();
-          return respond({ status: "rejected" });
-        }
-        if (p.status !== "pending") return respond({ status: p.status });
-        const payment = { id: p.id, userId: uid, provider: p.provider, gateway: p.gateway || "lipila",
-          providerReference: p.provider_ref, phone: await savedPhoneForUser(env, uid), phoneLast4: p.phone_last4,
-          requestId: p.request_id, status: p.status, providerStatus: p.provider_status, createdAt: p.created_at };
-        let result;
-        try { result = await createPaymentGateway({ ...env, PAYMENT_GATEWAY: payment.gateway }, p.client_platform || "web").status(payment); }
-        catch (_) { return respond({ status: "pending" }); }
-        const status = result.status;
-        if (status === "successful") {
-          if (!paymentMatchesConfirmation(payment, result)) return reject("Gateway confirmation did not match this K50 ZMW payment. It is held for review.", 409);
-          const approvedAt = p.approved_at || new Date().toISOString();
-          await env.PAYMENTS.prepare("UPDATE payments SET approved_at=COALESCE(approved_at,?) WHERE id=? AND user_id=?").bind(approvedAt, id, uid).run();
-          await saveSubscription(env, uid, id, approvedAt);
-          await firestore(env, "payments/" + encodeURIComponent(id), "PATCH", { fields: {
-            status: fsString("approved"), providerStatus: fsString("successful"), reviewedAt: fsTimestamp(approvedAt), reviewedBy: fsString("verified-provider"),
-          }});
-          await env.PAYMENTS.prepare("UPDATE payments SET status='approved',provider_status='successful' WHERE id=? AND user_id=? AND status='pending'").bind(id, uid).run();
-          await env.PAYMENTS.prepare("DELETE FROM user_locks WHERE user_id=? AND payment_id=?").bind(uid, id).run();
-          return respond({ status: "approved" });
-        }
-        if (status === "failed") {
-          await env.PAYMENTS.prepare("UPDATE payments SET status='rejected',provider_status='failed' WHERE id=? AND user_id=? AND status='pending'").bind(id, uid).run();
-          await env.PAYMENTS.prepare("DELETE FROM user_locks WHERE user_id=? AND payment_id=?").bind(uid, id).run();
-          await firestore(env, "payments/" + encodeURIComponent(id), "PATCH", { fields: { status: fsString("rejected"), providerStatus: fsString("failed") }});
-          return respond({ status: "rejected" });
-        }
-        return respond({ status: "pending" });
       }
       return reject("Not found", 404);
     } catch (e) {
       return reject(e.message || "Payment service error", 500);
     }
+  },
+
+  async scheduled(_controller, env, ctx) {
+    ctx.waitUntil(reconcileOutstanding(env));
   },
 };
