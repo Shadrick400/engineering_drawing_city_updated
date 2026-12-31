@@ -6,6 +6,7 @@ function fakeDb() {
   return {
     prepare() {
       return {
+        all: async () => ({ results: [] }),
         bind() {
           return {
             first: async () => null,
