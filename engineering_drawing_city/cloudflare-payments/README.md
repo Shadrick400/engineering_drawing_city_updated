@@ -19,7 +19,7 @@ The adapter uses the current Limopay API contract:
 
 - Base URL is configured with `LIPILA_API_BASE` (sandbox: `https://sandbox.lipila.tech/api/v1`; production URL must be confirmed in EDC's merchant dashboard).
 - `LIPILA_WALLET_ID` identifies EDC's collection wallet.
-- `LIPILA_API_KEY` is sent only by the Worker as `X-API-KEY`.
+- `LIPILA_WEB_API_KEY` is used for browser-originated requests and `LIPILA_ANDROID_API_KEY` for native Android requests. The Worker sends the selected key as `X-API-KEY`; neither key is sent to Flutter.
 - Collection: `POST /payments/mobile-money/{wallet_id}/`.
 - Status verification: `GET /payments/{reference}/`.
 - Zambia network values: `AIRTEL_OAPI_ZMB` and `MTN_MOMO_ZMB`.
@@ -46,7 +46,7 @@ Set `PAYMENT_GATEWAY=lipila` or `PAYMENT_GATEWAY=lenco` in the Worker environmen
 - The status endpoint is authenticated with Firebase Authentication and scoped to the requesting user's payment.
 - The provider API key/token and wallet identifier are never sent to Flutter.
 - Webhooks are not used as standalone proof of payment. The published documentation does not currently provide a sufficiently specified cryptographic signature-verification contract for this integration; status is re-queried from the gateway instead.
-- D1 stores a single in-flight payment lock per user and the gateway name. Apply all migrations, including `0003_gateway.sql`, before running the Worker.
+- D1 stores a single in-flight payment lock per user and the gateway name. Apply all migrations, including `0004_client_platform.sql`, before running the Worker.
 - Keep Firestore rules closed to client-created/approved payment records and subscriptions.
 - Reconcile a successful debit if a Firestore write fails before enabling live collections.
 
@@ -63,13 +63,14 @@ Set `PAYMENT_GATEWAY=lipila` or `PAYMENT_GATEWAY=lenco` in the Worker environmen
 
 ### Cloudflare secrets
 
-- `LIPILA_API_KEY`
+- `LIPILA_WEB_API_KEY`
+- `LIPILA_ANDROID_API_KEY`
 - `LIPILA_WALLET_ID` (merchant wallet identifier; do not confuse this with a student's payer number)
 - `LENCO_API_TOKEN`
 - `FIREBASE_WEB_API_KEY`
 - `FIREBASE_SERVICE_ACCOUNT_JSON` (dedicated least-privilege service account)
 
-Only configure credentials for the gateway being tested. Never commit real credentials, paste them into Flutter, or put them in a public repository. Use Cloudflare Worker secrets.
+For Lipila, configure both platform-specific API keys for the same wallet. The Worker selects the web key when a browser `Origin` is present and the Android key when it is absent; this is credential routing, not a security boundary. Firebase Authentication remains required. Only configure credentials for the gateway being tested. Never commit real credentials, paste them into Flutter, or put them in a public repository. Use Cloudflare Worker secrets.
 
 ## Subscription and admin behavior
 

@@ -5,7 +5,7 @@ import { createPaymentGateway, paymentMatchesConfirmation } from "../src/gateway
 test("Lipila adapter maps Airtel and MTN to Zambia network identifiers", async () => {
   const gateway = createPaymentGateway({
     PAYMENT_GATEWAY: "lipila",
-    LIPILA_API_KEY: "test-key",
+    LIPILA_WEB_API_KEY: "test-web-key", LIPILA_ANDROID_API_KEY: "test-android-key",
     LIPILA_WALLET_ID: "wallet-test",
     LIPILA_API_BASE: "https://sandbox.lipila.tech/api/v1",
   });
@@ -60,12 +60,12 @@ test("Lipila initiation uses the selected Zambia network and fixed K50 amount", 
     return new Response(JSON.stringify({ status: "success", transaction_id: "lipila-tx" }), { status: 200 });
   });
   const gateway = createPaymentGateway({
-    PAYMENT_GATEWAY: "lipila", LIPILA_API_KEY: "test-key",
+    PAYMENT_GATEWAY: "lipila", LIPILA_WEB_API_KEY: "test-web-key", LIPILA_ANDROID_API_KEY: "test-android-key",
     LIPILA_WALLET_ID: "wallet-1", LIPILA_API_BASE: "https://sandbox.lipila.tech/api/v1",
   });
   await gateway.initiate({ provider: "AIRTEL", providerReference: "edc-ref-1" }, "260971234567");
   assert.match(captured.url, /payments\/mobile-money\/wallet-1\/$/);
-  assert.equal(captured.options.headers["X-API-KEY"], "test-key");
+  assert.equal(captured.options.headers["X-API-KEY"], "test-web-key");
   const body = JSON.parse(captured.options.body);
   assert.equal(body.amount, "50.00");
   assert.equal(body.currency, undefined);
@@ -82,7 +82,7 @@ test("Lipila status adapter normalizes a completed payment", async t => {
       provider: "MTN_MOMO_ZMB", payer: "260971234567", reference: "edc-ref-2" }), { status: 200 });
   });
   const gateway = createPaymentGateway({
-    PAYMENT_GATEWAY: "lipila", LIPILA_API_KEY: "test-key",
+    PAYMENT_GATEWAY: "lipila", LIPILA_WEB_API_KEY: "test-web-key", LIPILA_ANDROID_API_KEY: "test-android-key",
     LIPILA_WALLET_ID: "wallet-1", LIPILA_API_BASE: "https://sandbox.lipila.tech/api/v1",
   });
   const result = await gateway.status({ providerReference: "edc-ref-2" });
@@ -142,4 +142,18 @@ test("successful confirmation must include matching payer and network", () => {
     status: "successful", amount: 50, currency: "ZMW", provider: "AIRTEL",
     reference: "edc-ref-5",
   }), false);
+});
+
+
+test("Lipila selects the Android API key for Android requests", async t => {
+  let captured;
+  t.mock.method(globalThis, "fetch", async (url, options) => { captured = { url: String(url), options }; return new Response(JSON.stringify({ status: "success" }), { status: 200 }); });
+  const gateway = createPaymentGateway({ PAYMENT_GATEWAY: "lipila", LIPILA_WEB_API_KEY: "web-secret", LIPILA_ANDROID_API_KEY: "android-secret", LIPILA_WALLET_ID: "wallet-1", LIPILA_API_BASE: "https://sandbox.lipila.tech/api/v1" }, "android");
+  await gateway.initiate({ provider: "MTN", providerReference: "edc-android-1" }, "260971234567");
+  assert.equal(captured.options.headers["X-API-KEY"], "android-secret");
+  assert.equal(JSON.parse(captured.options.body).provider, "MTN_MOMO_ZMB");
+});
+
+test("Lipila requires the key matching the selected client platform", () => {
+  assert.throws(() => createPaymentGateway({ PAYMENT_GATEWAY: "lipila", LIPILA_WEB_API_KEY: "web-secret", LIPILA_WALLET_ID: "wallet-1", LIPILA_API_BASE: "https://sandbox.lipila.tech/api/v1" }, "android"), /configuration is incomplete/i);
 });
