@@ -81,11 +81,12 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen> {
   List<VideoModel> get _categoryPlaylist {
     final category = _currentVideo.category.trim().toLowerCase();
     return VideoModel.uniqueByR2ObjectKey(
-      _firestoreService.getVideosSync().where((video) =>
-          video.isPublished &&
-          video.category.trim().toLowerCase() == category &&
-          video.r2ObjectKey.trim().isNotEmpty),
-    )..sort((a, b) {
+      _firestoreService.getVideosSync(),
+    ).where((video) =>
+        video.isPublished &&
+        video.category.trim().toLowerCase() == category &&
+        video.r2ObjectKey.trim().isNotEmpty).toList()
+      ..sort((a, b) {
         final titleOrder =
             a.title.toLowerCase().compareTo(b.title.toLowerCase());
         if (titleOrder != 0) return titleOrder;
