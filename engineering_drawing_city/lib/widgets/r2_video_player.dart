@@ -347,8 +347,13 @@ class _R2VideoPlayerState extends State<R2VideoPlayer> {
         _queuedSeekTarget = null;
         await controller.seekTo(nextTarget);
       }
+      // Keep the player paused after a seek. On Flutter Web/Chromium the
+      // seek future can complete before the decoded frame is painted; resuming
+      // immediately can leave a blank video surface while audio continues.
+      // Requiring an explicit Play tap prevents audio-only playback.
       if (resumePlayback && mounted && controller.value.isInitialized) {
-        await controller.play();
+        _hideTimer?.cancel();
+        setState(() => _showControls = true);
       }
     } catch (_) {
       if (mounted) {
@@ -773,14 +778,23 @@ class _R2VideoPlayerState extends State<R2VideoPlayer> {
                                       IconButton(
                                         tooltip: _muted ? 'Unmute' : 'Mute',
                                         visualDensity: VisualDensity.compact,
+                                        constraints: const BoxConstraints(
+                                          minWidth: 40,
+                                          minHeight: 40,
+                                        ),
+                                        padding: const EdgeInsets.all(9),
                                         color: Colors.white,
                                         onPressed: _toggleMute,
+                                        style: IconButton.styleFrom(
+                                          backgroundColor: Colors.white12,
+                                          shape: const CircleBorder(),
+                                        ),
                                         icon: Icon(
                                           _muted || _volume == 0
-                                              ? Icons.volume_off
+                                              ? Icons.volume_off_rounded
                                               : _volume < 0.5
-                                                  ? Icons.volume_down
-                                                  : Icons.volume_up,
+                                                  ? Icons.volume_down_rounded
+                                                  : Icons.volume_up_rounded,
                                         ),
                                       ),
                                       SizedBox(
