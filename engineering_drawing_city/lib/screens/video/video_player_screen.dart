@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:engineering_drawing_city/models/video_model.dart';
 import 'package:engineering_drawing_city/services/firebase_service.dart';
 import 'package:engineering_drawing_city/theme/app_theme.dart';
+import 'package:engineering_drawing_city/widgets/r2_thumbnail_image.dart';
 import 'package:engineering_drawing_city/widgets/r2_video_player.dart';
 
 class VideoPlayerScreen extends StatefulWidget {
@@ -505,18 +506,20 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen> {
 
   Widget _thumbnail(VideoModel video) {
     final url = video.thumbnailUrl.trim();
-    if (url.isEmpty) {
-      return const ColoredBox(
-        color: AppTheme.darkNavy,
-        child: Icon(Icons.play_circle_fill, color: Colors.white, size: 30),
+    if (url.isEmpty || url.startsWith('r2:')) {
+      return R2ThumbnailImage(
+        videoId: video.id,
+        title: video.title,
+        category: video.category,
       );
     }
     return Image.network(
       url,
       fit: BoxFit.cover,
-      errorBuilder: (_, __, ___) => const ColoredBox(
-        color: AppTheme.darkNavy,
-        child: Icon(Icons.play_circle_fill, color: Colors.white, size: 30),
+      errorBuilder: (_, __, ___) => R2ThumbnailImage(
+        videoId: video.id,
+        title: video.title,
+        category: video.category,
       ),
     );
   }

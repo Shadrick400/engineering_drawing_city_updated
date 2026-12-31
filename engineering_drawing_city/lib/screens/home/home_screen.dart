@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:engineering_drawing_city/models/video_model.dart';
 import 'package:engineering_drawing_city/services/firebase_service.dart';
 import 'package:engineering_drawing_city/theme/app_theme.dart';
+import 'package:engineering_drawing_city/widgets/r2_thumbnail_image.dart';
 
 class HomeScreen extends StatefulWidget {
   static const String routeName = '/home';
@@ -388,15 +389,9 @@ class _HomeScreenState extends State<HomeScreen> {
                 child: Stack(
                   alignment: Alignment.center,
                   children: [
-                    if (video.thumbnailUrl.trim().isNotEmpty)
-                      Positioned.fill(
-                        child: Image.network(
-                          video.thumbnailUrl,
-                          fit: BoxFit.cover,
-                          errorBuilder: (context, error, stackTrace) =>
-                              const SizedBox.shrink(),
-                        ),
-                      ),
+                    Positioned.fill(
+                      child: _lessonThumbnail(video),
+                    ),
                     Positioned.fill(
                       child: Opacity(
                         opacity: 0.12,
@@ -482,6 +477,26 @@ class _HomeScreenState extends State<HomeScreen> {
             ],
           ),
         ),
+      ),
+    );
+  }
+
+  Widget _lessonThumbnail(VideoModel video) {
+    final url = video.thumbnailUrl.trim();
+    if (url.isEmpty || url.startsWith('r2:')) {
+      return R2ThumbnailImage(
+        videoId: video.id,
+        title: video.title,
+        category: video.category,
+      );
+    }
+    return Image.network(
+      url,
+      fit: BoxFit.cover,
+      errorBuilder: (_, __, ___) => R2ThumbnailImage(
+        videoId: video.id,
+        title: video.title,
+        category: video.category,
       ),
     );
   }
