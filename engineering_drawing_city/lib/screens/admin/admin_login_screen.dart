@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:file_picker/file_picker.dart';
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:engineering_drawing_city/models/app_settings_model.dart';
 import 'package:engineering_drawing_city/models/payment_model.dart';
@@ -335,7 +336,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen>
               _heading('Admin overview', 'Live platform information. No demo accounts or sample lessons.'),
               Wrap(spacing: 12, runSpacing: 12, children: [
                 _stat('Registered students', users.where((u) => u.role != 'admin').length.toString(), Icons.people_outline, AppTheme.primaryBlue),
-                _stat('Published videos', videos.where((v) => v.isPublished && v.r2ObjectKey.trim().isNotEmpty).length.toString(), Icons.ondemand_video, AppTheme.accentCyan),
+                _stat('Published videos', VideoModel.uniqueByR2ObjectKey(videos.where((v) => v.isPublished && v.r2ObjectKey.trim().isNotEmpty)).length.toString(), Icons.ondemand_video, AppTheme.accentCyan),
                 _stat('Active subscriptions', subs.where((s) => s.status == 'active' && s.expiryDate.isAfter(now)).length.toString(), Icons.verified, AppTheme.successGreen),
                 _stat('Pending payments', payments.where((p) => p.status == 'pending').length.toString(), Icons.pending_actions, Colors.orange),
               ]),
@@ -367,15 +368,17 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen>
   Widget _videos(String category) => StreamBuilder<List<VideoModel>>(
     stream: _db.getVideos(),
     builder: (context, snapshot) {
-      final videos = (snapshot.data ?? const <VideoModel>[])
-          .where((video) => video.category.toLowerCase() == category.toLowerCase() && video.r2ObjectKey.trim().isNotEmpty)
-          .toList()
+      final videos = VideoModel.uniqueByR2ObjectKey(
+        snapshot.data ?? const <VideoModel>[],
+      ).where((video) =>
+          video.category.toLowerCase() == category.toLowerCase() &&
+          video.r2ObjectKey.trim().isNotEmpty).toList()
         ..sort((a, b) => a.title.toLowerCase().compareTo(b.title.toLowerCase()));
       return _page(Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Row(children: [
           Expanded(child: _heading('$category videos', 'Cloudflare R2 inventory • ${videos.length} video records in EDC.')),
           ElevatedButton.icon(
-            onPressed: _isSyncingR2 ? null : () => _syncR2Videos(category, videos),
+            onPressed: _isSyncingR2 ? null : () => _syncR2Videos(category),
             icon: _isSyncingR2
                 ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))
                 : const Icon(Icons.sync),
@@ -403,7 +406,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen>
                 width: 72,
                 height: 48,
                 child: v.thumbnailUrl.startsWith('r2:thumbnails/')
-                    ? R2ThumbnailImage(videoId: v.id)
+                    ? R2ThumbnailImage(videoId: v.id, version: v.updatedAt.microsecondsSinceEpoch)
                     : (v.thumbnailUrl.trim().isEmpty
                         ? const ColoredBox(color: AppTheme.darkNavy, child: Icon(Icons.play_circle_fill, color: Colors.white))
                         : Image.network(v.thumbnailUrl, fit: BoxFit.cover,
@@ -437,7 +440,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen>
                     child: Row(children: [
                       Icon(Icons.edit_outlined, size: 20),
                       SizedBox(width: 10),
-                      Text('Edit title and description'),
+                      Text('Edit title, description and thumbnail'),
                     ]),
                   ),
                   PopupMenuItem(
@@ -469,72 +472,133 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen>
     final titleController = TextEditingController(text: video.title);
     final descriptionController = TextEditingController(text: video.description);
     final formKey = GlobalKey<FormState>();
+    Uint8List? selectedThumbnailBytes;
+    String? selectedThumbnailName;
 
     try {
       final saved = await showDialog<bool>(
         context: context,
-        builder: (dialogContext) => AlertDialog(
-          title: const Text('Edit lesson details'),
-          content: SizedBox(
-            width: 460,
-            child: Form(
-              key: formKey,
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  TextFormField(
-                    controller: titleController,
-                    decoration: const InputDecoration(
-                      labelText: 'Video title',
-                      hintText: 'e.g. Introduction to AutoCAD',
-                      border: OutlineInputBorder(),
-                    ),
-                    maxLength: 100,
-                    validator: (value) => value == null || value.trim().isEmpty
-                        ? 'Enter a lesson title.'
-                        : null,
+        builder: (dialogContext) => StatefulBuilder(
+          builder: (dialogContext, setDialogState) => AlertDialog(
+            title: const Text('Edit lesson'),
+            content: SizedBox(
+              width: 460,
+              child: Form(
+                key: formKey,
+                child: SingleChildScrollView(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      TextFormField(
+                        controller: titleController,
+                        decoration: const InputDecoration(
+                          labelText: 'Video title',
+                          hintText: 'e.g. Introduction to AutoCAD',
+                          border: OutlineInputBorder(),
+                        ),
+                        maxLength: 100,
+                        validator: (value) => value == null || value.trim().isEmpty
+                            ? 'Enter a lesson title.'
+                            : null,
+                      ),
+                      const SizedBox(height: 12),
+                      TextFormField(
+                        controller: descriptionController,
+                        decoration: const InputDecoration(
+                          labelText: 'Subtitle / description',
+                          hintText: 'A short explanation shown below the video title',
+                          border: OutlineInputBorder(),
+                          alignLabelWithHint: true,
+                        ),
+                        minLines: 3,
+                        maxLines: 5,
+                        maxLength: 240,
+                      ),
+                      const SizedBox(height: 12),
+                      Align(
+                        alignment: Alignment.centerLeft,
+                        child: OutlinedButton.icon(
+                          icon: const Icon(Icons.image_outlined),
+                          label: const Text('Choose thumbnail (JPG/JPEG)'),
+                          onPressed: () async {
+                            final result = await FilePicker.platform.pickFiles(
+                              type: FileType.custom,
+                              allowedExtensions: ['jpg', 'jpeg'],
+                              withData: true,
+                            );
+                            if (result == null || result.files.isEmpty) return;
+                            final file = result.files.single;
+                            final bytes = file.bytes;
+                            if (bytes == null || bytes.isEmpty || bytes.length > 2 * 1024 * 1024) {
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                const SnackBar(content: Text('Choose a JPG image no larger than 2 MB.')),
+                              );
+                              return;
+                            }
+                            setDialogState(() {
+                              selectedThumbnailBytes = bytes;
+                              selectedThumbnailName = file.name;
+                            });
+                          },
+                        ),
+                      ),
+                      Align(
+                        alignment: Alignment.centerLeft,
+                        child: Text(
+                          selectedThumbnailName ?? 'Current thumbnail will be kept unless you choose a new one.',
+                          style: const TextStyle(fontSize: 12, color: AppTheme.textMuted),
+                        ),
+                      ),
+                      if (selectedThumbnailBytes != null) ...[
+                        const SizedBox(height: 10),
+                        ClipRRect(
+                          borderRadius: BorderRadius.circular(8),
+                          child: Image.memory(
+                            selectedThumbnailBytes!,
+                            height: 110,
+                            width: double.infinity,
+                            fit: BoxFit.cover,
+                          ),
+                        ),
+                      ],
+                    ],
                   ),
-                  const SizedBox(height: 12),
-                  TextFormField(
-                    controller: descriptionController,
-                    decoration: const InputDecoration(
-                      labelText: 'Subtitle / description',
-                      hintText: 'A short explanation shown below the video title',
-                      border: OutlineInputBorder(),
-                      alignLabelWithHint: true,
-                    ),
-                    minLines: 3,
-                    maxLines: 5,
-                    maxLength: 240,
-                  ),
-                ],
+                ),
               ),
             ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(dialogContext, false),
+                child: const Text('Cancel'),
+              ),
+              FilledButton(
+                onPressed: () {
+                  if (formKey.currentState?.validate() ?? false) {
+                    Navigator.pop(dialogContext, true);
+                  }
+                },
+                child: const Text('Save changes'),
+              ),
+            ],
           ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(dialogContext, false),
-              child: const Text('Cancel'),
-            ),
-            FilledButton(
-              onPressed: () {
-                if (formKey.currentState?.validate() ?? false) {
-                  Navigator.pop(dialogContext, true);
-                }
-              },
-              child: const Text('Save changes'),
-            ),
-          ],
         ),
       );
 
       if (saved != true) return;
+      if (selectedThumbnailBytes != null) {
+        await _r2Library.uploadThumbnail(
+          videoId: video.id,
+          bytes: selectedThumbnailBytes!,
+        );
+      }
       await _db.updateVideo(VideoModel(
         id: video.id,
         title: titleController.text.trim(),
         description: descriptionController.text.trim(),
         r2ObjectKey: video.r2ObjectKey,
-        thumbnailUrl: video.thumbnailUrl,
+        thumbnailUrl: selectedThumbnailBytes == null
+            ? video.thumbnailUrl
+            : 'r2:thumbnails/' + video.id + '.jpg',
         subtitleObjectKey: video.subtitleObjectKey,
         courseId: video.courseId,
         category: video.category,
@@ -543,14 +607,15 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen>
         createdAt: video.createdAt,
         updatedAt: DateTime.now(),
       ));
-      if (mounted) _message('Lesson details updated.');
+      if (mounted) _message('Lesson title, description and thumbnail saved.');
     } catch (e) {
-      if (mounted) _message('Could not update lesson details: $e');
+      if (mounted) _message('Could not update lesson: $e');
     } finally {
       titleController.dispose();
       descriptionController.dispose();
     }
   }
+
 
   Future<void> _toggleVideoPublished(VideoModel video) async {
     try {
@@ -639,15 +704,21 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen>
     }
   }
 
-  Future<void> _syncR2Videos(String category, List<VideoModel> existingVideos) async {
+  Future<void> _syncR2Videos(String category) async {
     setState(() => _isSyncingR2 = true);
     try {
       final prefix = category == 'AutoCAD' ? 'autocad/' : 'engineering-drawing/';
       final keys = await _r2Library.listVideoKeys(prefix);
-      final existingByKey = {for (final video in existingVideos) video.r2ObjectKey: video};
+      // Check the full admin catalogue, not only the currently selected
+      // category, and update the set as each key is processed. Repeated syncs
+      // therefore cannot create a second Firestore record for one R2 object.
+      final existingKeys = _db.getVideosSync()
+          .map((video) => video.r2ObjectKey.trim())
+          .where((key) => key.isNotEmpty)
+          .toSet();
       var added = 0;
       for (final key in keys) {
-        if (existingByKey.containsKey(key)) continue;
+        if (!existingKeys.add(key.trim())) continue;
         final fileName = key.split('/').last.replaceFirst(RegExp(r'\.mp4$', caseSensitive: false), '');
         final title = fileName
             .replaceAll(RegExp(r'[_-]+'), ' ')

@@ -25,6 +25,7 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen> {
   final AuthService _authService = AuthService();
 
   StreamSubscription? _subscriptionUpdates;
+  StreamSubscription<List<VideoModel>>? _videoUpdates;
   Timer? _subscriptionExpiryTimer;
   bool _isCompleted = false;
   bool _autoPlayNext = false;
@@ -35,6 +36,7 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen> {
     super.initState();
     _currentVideo = widget.video;
     _watchSubscription();
+    _watchVideoUpdates();
   }
 
   void _watchSubscription() {
@@ -57,6 +59,18 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen> {
     });
   }
 
+  void _watchVideoUpdates() {
+    _videoUpdates = _firestoreService.getVideos().listen((videos) {
+      for (final video in videos) {
+        if (video.id == _currentVideo.id &&
+            video.updatedAt != _currentVideo.updatedAt) {
+          if (mounted) setState(() => _currentVideo = video);
+          break;
+        }
+      }
+    });
+  }
+
   bool _checkSubscription() {
     final user = _authService.currentUser;
     if (user == null) return false;
@@ -66,13 +80,12 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen> {
 
   List<VideoModel> get _categoryPlaylist {
     final category = _currentVideo.category.trim().toLowerCase();
-    return _firestoreService
-        .getVideosSync()
-        .where((video) =>
-            video.isPublished &&
-            video.category.trim().toLowerCase() == category &&
-            video.r2ObjectKey.trim().isNotEmpty)
-        .toList()
+    return VideoModel.uniqueByR2ObjectKey(
+      _firestoreService.getVideosSync(),
+    ).where((video) =>
+        video.isPublished &&
+        video.category.trim().toLowerCase() == category &&
+        video.r2ObjectKey.trim().isNotEmpty).toList()
       ..sort((a, b) {
         final titleOrder =
             a.title.toLowerCase().compareTo(b.title.toLowerCase());
@@ -155,6 +168,7 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen> {
   @override
   void dispose() {
     _subscriptionUpdates?.cancel();
+    _videoUpdates?.cancel();
     _subscriptionExpiryTimer?.cancel();
     super.dispose();
   }
@@ -511,6 +525,7 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen> {
         videoId: video.id,
         title: video.title,
         category: video.category,
+        version: video.updatedAt.microsecondsSinceEpoch,
       );
     }
     return Image.network(
@@ -520,6 +535,7 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen> {
         videoId: video.id,
         title: video.title,
         category: video.category,
+        version: video.updatedAt.microsecondsSinceEpoch,
       ),
     );
   }

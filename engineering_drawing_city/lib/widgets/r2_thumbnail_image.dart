@@ -11,6 +11,7 @@ class R2ThumbnailImage extends StatefulWidget {
   final String title;
   final String category;
   final BoxFit fit;
+  final int version;
 
   const R2ThumbnailImage({
     super.key,
@@ -18,6 +19,7 @@ class R2ThumbnailImage extends StatefulWidget {
     this.title = '',
     this.category = 'Engineering Drawing',
     this.fit = BoxFit.cover,
+    this.version = 0,
   });
 
   @override
@@ -36,11 +38,16 @@ class _R2ThumbnailImageState extends State<R2ThumbnailImage> {
   @override
   void didUpdateWidget(covariant R2ThumbnailImage oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.videoId != widget.videoId) _loadThumbnail();
+    if (oldWidget.videoId != widget.videoId || oldWidget.version != widget.version) {
+      _loadThumbnail();
+    }
   }
 
   void _loadThumbnail() {
-    _thumbnailFuture = R2LibraryService().loadThumbnail(widget.videoId);
+    _thumbnailFuture = R2LibraryService().loadThumbnail(
+      widget.videoId,
+      version: widget.version,
+    );
   }
 
   @override
