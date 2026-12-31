@@ -166,7 +166,7 @@ async function syncRejectedPayment(env, p) {
       createdAt: p.created_at,
     }),
   });
-  await env.PAYMENTS.prepare("UPDATE payments SET firestore_synced_at=COALESCE(firestore_synced_at,?) WHERE id=? AND status='rejected'").bind(new Date().toISOString(), p.id).run();
+  await env.PAYMENTS.prepare("UPDATE payments SET firestore_synced_at=COALESCE(firestore_synced_at,?),payer_phone=NULL WHERE id=? AND status='rejected'").bind(new Date().toISOString(), p.id).run();
   await env.PAYMENTS.prepare("DELETE FROM user_locks WHERE user_id=? AND payment_id=?").bind(p.user_id, p.id).run();
 }
 
@@ -215,7 +215,7 @@ async function reconcilePayment(env, p) {
     }
     const approvedAt = p.approved_at || new Date().toISOString();
     await env.PAYMENTS.prepare(
-      "UPDATE payments SET status='approved',provider_status='successful',approved_at=COALESCE(approved_at,?) WHERE id=? AND user_id=? AND status='pending'",
+      "UPDATE payments SET status='approved',provider_status='successful',approved_at=COALESCE(approved_at,?),payer_phone=NULL WHERE id=? AND user_id=? AND status='pending'",
     ).bind(approvedAt, p.id, p.user_id).run();
     const latest = await env.PAYMENTS.prepare("SELECT * FROM payments WHERE id=? AND user_id=?").bind(p.id, p.user_id).first();
     if (latest?.status === "approved") return syncApprovedPayment(env, latest);
@@ -224,7 +224,7 @@ async function reconcilePayment(env, p) {
 
   if (result.status === "failed") {
     await env.PAYMENTS.prepare(
-      "UPDATE payments SET status='rejected',provider_status='failed' WHERE id=? AND user_id=? AND status='pending'",
+      "UPDATE payments SET status='rejected',provider_status='failed',payer_phone=NULL WHERE id=? AND user_id=? AND status='pending'",
     ).bind(p.id, p.user_id).run();
     const latest = await env.PAYMENTS.prepare("SELECT * FROM payments WHERE id=? AND user_id=?").bind(p.id, p.user_id).first();
     if (latest?.status === "rejected") return syncRejectedPayment(env, latest);
