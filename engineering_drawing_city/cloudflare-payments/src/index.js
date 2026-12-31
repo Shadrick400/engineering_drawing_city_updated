@@ -159,8 +159,14 @@ export function normalizeStatus(value) {
 
 async function syncRejectedPayment(env, p) {
   await upsertDocument(env, "payments", p.id, {
-    ...paymentFields({ ...p, status: "rejected", providerStatus: "failed" }),
+    ...paymentFields({
+      userId: p.user_id, provider: p.provider, gateway: p.gateway || "lipila",
+      providerReference: p.provider_ref, phoneLast4: p.phone_last4,
+      requestId: p.request_id, status: "rejected", providerStatus: "failed",
+      createdAt: p.created_at,
+    }),
   });
+  await env.PAYMENTS.prepare("UPDATE payments SET firestore_synced_at=COALESCE(firestore_synced_at,?) WHERE id=? AND status='rejected'").bind(new Date().toISOString(), p.id).run();
   await env.PAYMENTS.prepare("DELETE FROM user_locks WHERE user_id=? AND payment_id=?").bind(p.user_id, p.id).run();
 }
 
@@ -174,6 +180,7 @@ async function syncApprovedPayment(env, p) {
     reviewedAt: fsTimestamp(approvedAt),
     reviewedBy: fsString("verified-provider"),
   });
+  await env.PAYMENTS.prepare("UPDATE payments SET firestore_synced_at=COALESCE(firestore_synced_at,?) WHERE id=? AND status='approved'").bind(new Date().toISOString(), p.id).run();
   await env.PAYMENTS.prepare("DELETE FROM user_locks WHERE user_id=? AND payment_id=?").bind(p.user_id, p.id).run();
   return "approved";
 }
@@ -235,7 +242,7 @@ async function reconcilePayment(env, p) {
 async function reconcileOutstanding(env) {
   if (!env.PAYMENTS || !env.FIREBASE_SERVICE_ACCOUNT_JSON || !env.FIREBASE_PROJECT_ID) return;
   const rows = await env.PAYMENTS.prepare(
-    "SELECT * FROM payments WHERE status IN ('pending','approved','rejected') ORDER BY created_at ASC LIMIT 50",
+    "SELECT * FROM payments WHERE status='pending' OR (status IN ('approved','rejected') AND firestore_synced_at IS NULL) ORDER BY created_at ASC LIMIT 50",
   ).all();
   for (const payment of rows.results || []) {
     try {
