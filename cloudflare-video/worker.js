@@ -176,9 +176,10 @@ async function getThumbnail(request, env, videoId, cors) {
   if (!video || (video.fields?.isPublished?.booleanValue !== true && !isAdmin)) {
     return json({ error: "Lesson preview is not available." }, 404, cors);
   }
-  const key = video.fields?.thumbnailUrl?.stringValue === `r2:thumbnails/${videoId}.jpg`
-    ? `thumbnails/${videoId}.jpg` : null;
-  if (!key) return json({ error: "No thumbnail is available." }, 404, cors);
+  // Thumbnail objects are stored under a deterministic private R2 key.
+  // Do not require a Firestore thumbnailUrl marker: older lessons and manual
+  // R2 uploads may not have that optional metadata field populated.
+  const key = `thumbnails/${videoId}.jpg`;
   const object = await env.EDC_VIDEOS.get(key);
   if (!object) return json({ error: "No thumbnail is available." }, 404, cors);
   const headers = new Headers(cors);
