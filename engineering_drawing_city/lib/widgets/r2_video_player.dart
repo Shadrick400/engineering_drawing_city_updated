@@ -16,6 +16,7 @@ class R2VideoPlayer extends StatefulWidget {
   final VoidCallback? onNextVideo;
   final VoidCallback? onCompleted;
   final String? nextVideoTitle;
+  final String chapterTitle;
 
   const R2VideoPlayer({
     super.key,
@@ -25,6 +26,7 @@ class R2VideoPlayer extends StatefulWidget {
     this.onNextVideo,
     this.onCompleted,
     this.nextVideoTitle,
+    this.chapterTitle = '',
   });
 
   @override
@@ -47,6 +49,11 @@ class _R2VideoPlayerState extends State<R2VideoPlayer> {
   bool _muted = false;
   bool _showEndScreen = false;
   bool _endHandled = false;
+  bool _autoplayEnabled = true;
+  bool _volumeHovered = false;
+  bool _theaterMode = false;
+  bool _miniPlayer = false;
+  double? _hoverPositionMs;
   bool _seekInProgress = false;
   Duration? _queuedSeekTarget;
   Duration? _scrubPosition;
@@ -57,6 +64,7 @@ class _R2VideoPlayerState extends State<R2VideoPlayer> {
   double _lastAudibleVolume = 1;
   double _playbackSpeed = 1;
   int _autoNextSeconds = 8;
+  final FocusNode _keyboardFocusNode = FocusNode(debugLabel: 'EDC video player');
 
   @override
   void initState() {
@@ -232,7 +240,7 @@ class _R2VideoPlayerState extends State<R2VideoPlayer> {
       _showControls = true;
     });
 
-    if (widget.onNextVideo != null) {
+    if (_autoplayEnabled && widget.onNextVideo != null) {
       _autoNextSeconds = 8;
       _autoNextTimer?.cancel();
       _autoNextTimer = Timer.periodic(const Duration(seconds: 1), (timer) {
@@ -317,6 +325,7 @@ class _R2VideoPlayerState extends State<R2VideoPlayer> {
     final controller = _controller;
     if (controller == null || !controller.value.isInitialized) return;
     final target = controller.value.position + Duration(seconds: seconds);
+    _showSeekFeedback(seconds > 0 ? '+${seconds}s' : '${seconds}s');
     await _seekTo(target);
   }
 
@@ -347,13 +356,19 @@ class _R2VideoPlayerState extends State<R2VideoPlayer> {
         _queuedSeekTarget = null;
         await controller.seekTo(nextTarget);
       }
-      // Keep the player paused after a seek. On Flutter Web/Chromium the
-      // seek future can complete before the decoded frame is painted; resuming
-      // immediately can leave a blank video surface while audio continues.
-      // Requiring an explicit Play tap prevents audio-only playback.
+      // Let the browser finish decoding the requested frame before resuming.
+      // This avoids restarting audio while Chromium is still painting the frame,
+      // without leaving a lesson paused after a seek.
       if (resumePlayback && mounted && controller.value.isInitialized) {
-        _hideTimer?.cancel();
-        setState(() => _showControls = true);
+        final deadline = DateTime.now().add(const Duration(milliseconds: 1200));
+        while (controller.value.isBuffering && DateTime.now().isBefore(deadline)) {
+          await Future<void>.delayed(const Duration(milliseconds: 60));
+        }
+        await Future<void>.delayed(const Duration(milliseconds: 100));
+        if (mounted && controller.value.isInitialized) {
+          await controller.play();
+          _scheduleHide();
+        }
       }
     } catch (_) {
       if (mounted) {
@@ -375,6 +390,40 @@ class _R2VideoPlayerState extends State<R2VideoPlayer> {
     _feedbackTimer = Timer(const Duration(milliseconds: 650), () {
       if (mounted) setState(() => _seekFeedback = null);
     });
+  }
+
+  KeyEventResult _handleKeyboard(FocusNode node, KeyEvent event) {
+    if (event is! KeyDownEvent) return KeyEventResult.ignored;
+    final key = event.logicalKey;
+    if (key == LogicalKeyboardKey.arrowLeft) {
+      _seekBy(-5);
+    } else if (key == LogicalKeyboardKey.arrowRight) {
+      _seekBy(5);
+    } else if (key == LogicalKeyboardKey.keyJ) {
+      _seekBy(-10);
+    } else if (key == LogicalKeyboardKey.keyL) {
+      _seekBy(10);
+    } else if (key == LogicalKeyboardKey.space || key == LogicalKeyboardKey.keyK) {
+      _togglePlay();
+    } else if (key == LogicalKeyboardKey.keyM) {
+      _toggleMute();
+    } else if (key == LogicalKeyboardKey.keyF) {
+      _openFullscreen();
+    } else if (key == LogicalKeyboardKey.keyT) {
+      setState(() => _theaterMode = !_theaterMode);
+    } else if (key == LogicalKeyboardKey.keyI) {
+      setState(() => _miniPlayer = !_miniPlayer);
+    } else {
+      final digit = int.tryParse(key.keyLabel);
+      final controller = _controller;
+      if (digit != null && controller != null && controller.value.duration > Duration.zero) {
+        final target = controller.value.duration.inMilliseconds * digit ~/ 10;
+        _seekTo(Duration(milliseconds: target));
+      } else {
+        return KeyEventResult.ignored;
+      }
+    }
+    return KeyEventResult.handled;
   }
 
   Future<void> _setVolume(double value) async {
@@ -497,15 +546,18 @@ class _R2VideoPlayerState extends State<R2VideoPlayer> {
         final compact = constraints.maxWidth < 480;
         return GestureDetector(
           behavior: HitTestBehavior.opaque,
-          onTap: _toggleControls,
+          onTap: () { _keyboardFocusNode.requestFocus(); _toggleControls(); },
           onDoubleTapDown: (details) =>
               _doubleTapX = details.localPosition.dx,
           onDoubleTap: () {
-            final isForward =
-                (_doubleTapX ?? constraints.maxWidth / 2) >=
-                    constraints.maxWidth / 2;
-            _showSeekFeedback(isForward ? '+10 seconds' : '-10 seconds');
-            _seekBy(isForward ? 10 : -10);
+            final x = _doubleTapX ?? constraints.maxWidth / 2;
+            if (x <= constraints.maxWidth * 0.35) {
+              _seekBy(-10);
+            } else if (x >= constraints.maxWidth * 0.65) {
+              _seekBy(10);
+            } else {
+              _togglePlay();
+            }
             _doubleTapX = null;
           },
           child: Stack(
@@ -728,7 +780,20 @@ class _R2VideoPlayerState extends State<R2VideoPlayer> {
                                         inactiveTrackColor: Colors.white38,
                                         thumbColor: AppTheme.accentGold,
                                       ),
-                                      child: Slider(
+                                      child: MouseRegion(
+                                        onHover: (event) {
+                                          final box = context.findRenderObject() as RenderBox?;
+                                          if (box != null && durationMs > 0) {
+                                            final local = box.globalToLocal(event.position);
+                                            final fraction = (local.dx / box.size.width).clamp(0.0, 1.0);
+                                            setState(() => _hoverPositionMs = fraction * durationMs);
+                                          }
+                                        },
+                                        onExit: (_) => setState(() => _hoverPositionMs = null),
+                                        child: Stack(
+                                          clipBehavior: Clip.none,
+                                          children: [
+                                            Slider(
                                         min: 0,
                                         max: durationMs > 0
                                             ? durationMs.toDouble()
@@ -755,6 +820,27 @@ class _R2VideoPlayerState extends State<R2VideoPlayer> {
                                           ));
                                         },
                                       ),
+                                            if (_hoverPositionMs != null)
+                                              Positioned(
+                                                left: 0,
+                                                right: 0,
+                                                top: -25,
+                                                child: IgnorePointer(
+                                                  child: Center(
+                                                    child: Container(
+                                                      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+                                                      decoration: BoxDecoration(color: Colors.black87, borderRadius: BorderRadius.circular(5)),
+                                                      child: Text(
+                                                        _time(Duration(milliseconds: _hoverPositionMs!.round())),
+                                                        style: const TextStyle(color: Colors.white, fontSize: 10),
+                                                      ),
+                                                    ),
+                                                  ),
+                                                ),
+                                              ),
+                                          ],
+                                        ),
+                                      ),
                                     ),
                                   ),
                                   Text(
@@ -765,6 +851,18 @@ class _R2VideoPlayerState extends State<R2VideoPlayer> {
                                     ),
                                   ),
                                 ],
+                              ),
+                              Align(
+                                alignment: Alignment.centerLeft,
+                                child: Padding(
+                                  padding: const EdgeInsets.only(left: 4, bottom: 3),
+                                  child: Text(
+                                    widget.chapterTitle.isEmpty ? 'EDC LESSON' : '•  ${widget.chapterTitle}',
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(color: Colors.white70, fontSize: 10),
+                                  ),
+                                ),
                               ),
                               Wrap(
                                 alignment: WrapAlignment.spaceBetween,
@@ -797,25 +895,33 @@ class _R2VideoPlayerState extends State<R2VideoPlayer> {
                                                   : Icons.volume_up_rounded,
                                         ),
                                       ),
-                                      SizedBox(
-                                        width: compact ? 76 : 128,
-                                        child: Slider(
-                                          min: 0,
-                                          max: 1,
-                                          value: _volume,
-                                          onChanged: _setVolume,
+                                      MouseRegion(
+                                        onEnter: (_) => setState(() => _volumeHovered = true),
+                                        onExit: (_) => setState(() => _volumeHovered = false),
+                                        child: AnimatedContainer(
+                                          duration: const Duration(milliseconds: 180),
+                                          curve: Curves.easeOut,
+                                          width: _volumeHovered || compact ? (compact ? 82 : 116) : 0,
+                                          child: _volumeHovered || compact
+                                              ? Slider(
+                                                  min: 0,
+                                                  max: 1,
+                                                  divisions: 100,
+                                                  value: _volume,
+                                                  onChanged: _setVolume,
+                                                )
+                                              : const SizedBox.shrink(),
                                         ),
                                       ),
                                     ],
                                   ),
-                                  if (_captions.isNotEmpty)
-                                    IconButton(
+                                  IconButton(
                                       tooltip: _captionsEnabled
                                           ? 'Turn captions off'
                                           : 'Turn captions on',
                                       visualDensity: VisualDensity.compact,
-                                      color: _captionsEnabled
-                                          ? AppTheme.accentCyan
+                                      color: _captionsEnabled && _captions.isNotEmpty
+                                          ? const Color(0xFFFF0033)
                                           : Colors.white,
                                       onPressed: () => setState(
                                         () => _captionsEnabled =
@@ -823,6 +929,40 @@ class _R2VideoPlayerState extends State<R2VideoPlayer> {
                                       ),
                                       icon: const Icon(Icons.closed_caption),
                                     ),
+                                  Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      const Text('Auto', style: TextStyle(color: Colors.white, fontSize: 11)),
+                                      Switch.adaptive(
+                                        value: _autoplayEnabled,
+                                        activeColor: const Color(0xFFFF0033),
+                                        onChanged: (enabled) => setState(() => _autoplayEnabled = enabled),
+                                      ),
+                                    ],
+                                  ),
+                                  PopupMenuButton<String>(
+                                    tooltip: 'Video quality',
+                                    icon: const Icon(Icons.hd_outlined, color: Colors.white),
+                                    onSelected: (_) {},
+                                    itemBuilder: (_) => const [
+                                      PopupMenuItem(value: 'source', enabled: false, child: Text('Original source quality')),
+                                      PopupMenuItem(value: 'note', enabled: false, child: Text('Other qualities need encoded versions')),
+                                    ],
+                                  ),
+                                  IconButton(
+                                    tooltip: _miniPlayer ? 'Exit miniplayer (I)' : 'Miniplayer (I)',
+                                    visualDensity: VisualDensity.compact,
+                                    color: Colors.white,
+                                    onPressed: () => setState(() => _miniPlayer = !_miniPlayer),
+                                    icon: const Icon(Icons.picture_in_picture_alt),
+                                  ),
+                                  IconButton(
+                                    tooltip: _theaterMode ? 'Exit theater mode (T)' : 'Theater mode (T)',
+                                    visualDensity: VisualDensity.compact,
+                                    color: _theaterMode ? const Color(0xFFFF0033) : Colors.white,
+                                    onPressed: () => setState(() => _theaterMode = !_theaterMode),
+                                    icon: const Icon(Icons.video_library_outlined),
+                                  ),
                                   PopupMenuButton<double>(
                                     tooltip: 'Playback speed',
                                     initialValue: _playbackSpeed,
@@ -832,6 +972,10 @@ class _R2VideoPlayerState extends State<R2VideoPlayer> {
                                     ),
                                     onSelected: _setSpeed,
                                     itemBuilder: (_) => const [
+                                      PopupMenuItem(
+                                        value: 0.25,
+                                        child: Text('0.25×'),
+                                      ),
                                       PopupMenuItem(
                                         value: 0.5,
                                         child: Text('0.5×'),
@@ -911,11 +1055,23 @@ class _R2VideoPlayerState extends State<R2VideoPlayer> {
             _controller!.value.aspectRatio > 0
         ? _controller!.value.aspectRatio
         : 16 / 9;
-    return ClipRRect(
-      borderRadius: BorderRadius.circular(14),
-      child: AspectRatio(
-        aspectRatio: aspect,
-        child: _buildPlayerSurface(),
+    final effectiveAspect = _theaterMode ? 21 / 9 : aspect;
+    return Focus(
+      focusNode: _keyboardFocusNode,
+      autofocus: true,
+      onKeyEvent: _handleKeyboard,
+      child: Align(
+        alignment: Alignment.center,
+        child: SizedBox(
+          width: _miniPlayer ? 340 : double.infinity,
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(14),
+            child: AspectRatio(
+              aspectRatio: effectiveAspect,
+              child: _buildPlayerSurface(),
+            ),
+          ),
+        ),
       ),
     );
   }
@@ -925,6 +1081,7 @@ class _R2VideoPlayerState extends State<R2VideoPlayer> {
     _hideTimer?.cancel();
     _feedbackTimer?.cancel();
     _autoNextTimer?.cancel();
+    _keyboardFocusNode.dispose();
     _controller?.removeListener(_onVideoChanged);
     _controller?.dispose();
     SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
