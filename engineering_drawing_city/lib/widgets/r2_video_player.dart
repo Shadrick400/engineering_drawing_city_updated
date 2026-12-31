@@ -45,6 +45,7 @@ class _R2VideoPlayerState extends State<R2VideoPlayer> {
   bool _endHandled = false;
   String? _error;
   String? _seekFeedback;
+  double? _doubleTapX;
   double _volume = 1;
   double _lastAudibleVolume = 1;
   double _playbackSpeed = 1;
@@ -313,13 +314,6 @@ class _R2VideoPlayerState extends State<R2VideoPlayer> {
     _scheduleHide();
   }
 
-  void _handleDoubleTap(TapDownDetails details, double width) {
-    final isForward = details.localPosition.dx >= width / 2;
-    final seconds = isForward ? 10 : -10;
-    _showSeekFeedback(isForward ? '+10 seconds' : '-10 seconds');
-    _seekBy(seconds);
-  }
-
   void _showSeekFeedback(String message) {
     _feedbackTimer?.cancel();
     setState(() => _seekFeedback = message);
@@ -450,8 +444,15 @@ class _R2VideoPlayerState extends State<R2VideoPlayer> {
           behavior: HitTestBehavior.opaque,
           onTap: _toggleControls,
           onDoubleTapDown: (details) =>
-              _handleDoubleTap(details, constraints.maxWidth),
-          onDoubleTap: () {},
+              _doubleTapX = details.localPosition.dx,
+          onDoubleTap: () {
+            final isForward =
+                (_doubleTapX ?? constraints.maxWidth / 2) >=
+                    constraints.maxWidth / 2;
+            _showSeekFeedback(isForward ? '+10 seconds' : '-10 seconds');
+            _seekBy(isForward ? 10 : -10);
+            _doubleTapX = null;
+          },
           child: Stack(
             fit: StackFit.expand,
             children: [
