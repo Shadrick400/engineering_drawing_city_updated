@@ -1,7 +1,6 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
 
-import 'package:engineering_drawing_city/models/video_model.dart';
 import 'package:engineering_drawing_city/services/firebase_service.dart';
 import 'package:engineering_drawing_city/theme/app_theme.dart';
 
@@ -164,11 +163,12 @@ class _HomeScreenState extends State<HomeScreen> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                _buildHeroBanner(),
-                const SizedBox(height: 28),
-                const SizedBox(height: 12),
-                _buildVideoCategoriesSection(),
-                const SizedBox(height: 32),
+                _buildMarketingHero(),
+                const SizedBox(height: 22),
+                _buildLearningBenefits(),
+                const SizedBox(height: 22),
+                _buildSubscriptionCallout(),
+                const SizedBox(height: 22),
                 _buildAITutorCallout(),
               ],
             ),
@@ -178,112 +178,97 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
-  Widget _buildHeroBanner() {
+  Widget _buildMarketingHero() {
     final user = _authService.currentUser;
-    final userId = user?.uid ?? '';
     final isSubscribed = user?.role == 'admin' ||
-        _firestoreService.hasActiveSubscription(userId);
-    final appSettings = _firestoreService.getAppSettingsSync();
-
+        (user != null && _firestoreService.hasActiveSubscription(user.uid));
     return Container(
       width: double.infinity,
-      padding: const EdgeInsets.all(24),
+      padding: const EdgeInsets.all(28),
       decoration: BoxDecoration(
         gradient: const LinearGradient(
-          colors: [AppTheme.darkNavy, AppTheme.secondaryNavy],
+          colors: [Color(0xFF07152E), Color(0xFF123B72), Color(0xFF087E9A)],
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
         ),
-        borderRadius: BorderRadius.circular(20),
-        boxShadow: [
-          BoxShadow(
-            color: AppTheme.darkNavy.withOpacity(0.2),
-            blurRadius: 16,
-            offset: const Offset(0, 8),
-          ),
+        borderRadius: BorderRadius.circular(24),
+        boxShadow: const [
+          BoxShadow(color: Color(0x26071935), blurRadius: 24, offset: Offset(0, 12)),
         ],
       ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+      child: Stack(
         children: [
-          Row(
+          Positioned(
+            right: -16,
+            top: -18,
+            child: Icon(Icons.architecture, size: 170, color: Colors.white.withOpacity(0.06)),
+          ),
+          Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                      decoration: BoxDecoration(
-                        color: isSubscribed
-                            ? AppTheme.successGreen.withOpacity(0.2)
-                            : AppTheme.accentGold.withOpacity(0.2),
-                        borderRadius: BorderRadius.circular(20),
-                        border: Border.all(
-                          color: isSubscribed ? AppTheme.successGreen : AppTheme.accentGold,
-                        ),
-                      ),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Icon(
-                            isSubscribed ? Icons.verified : Icons.lock_clock,
-                            size: 14,
-                            color: isSubscribed ? AppTheme.successGreen : AppTheme.accentGold,
-                          ),
-                          const SizedBox(width: 6),
-                          Text(
-                            _authService.isAdmin ? 'ADMIN ACCESS' : (isSubscribed ? 'SUBSCRIPTION ACTIVE' : 'SUBSCRIPTION REQUIRED'),
-                            style: TextStyle(
-                              fontSize: 11,
-                              fontWeight: FontWeight.bold,
-                              color: isSubscribed ? AppTheme.successGreen : AppTheme.accentGold,
-                              letterSpacing: 0.5,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    const SizedBox(height: 12),
-                    Text(
-                      'Welcome back, ${user?.name ?? "Engineering Student"}!',
-                      style: const TextStyle(
-                        color: Colors.white,
-                        fontSize: 22,
-                        fontWeight: FontWeight.bold,
-                      ),
-                    ),
-                    const SizedBox(height: 6),
-                    Text(
-                      appSettings.welcomeMessage,
-                      style: TextStyle(
-                        color: Colors.white.withOpacity(0.85),
-                        fontSize: 13,
-                        height: 1.4,
-                      ),
-                    ),
-                  ],
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+                decoration: BoxDecoration(
+                  color: Colors.white.withOpacity(0.10),
+                  borderRadius: BorderRadius.circular(30),
+                  border: Border.all(color: Colors.white24),
+                ),
+                child: const Text(
+                  'ENGINEERING DRAWING • AUTOCAD • PRACTICAL LEARNING',
+                  style: TextStyle(color: Color(0xFF9DECF5), fontSize: 10, fontWeight: FontWeight.w800, letterSpacing: 0.8),
                 ),
               ),
-            ],
-          ),
-          const SizedBox(height: 20),
-          Wrap(
-            spacing: 12,
-            runSpacing: 12,
-            children: [
-              ElevatedButton.icon(
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: AppTheme.accentCyan,
-                  foregroundColor: AppTheme.darkNavy,
-                  padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
-                ),
-                icon: const Icon(Icons.play_circle_fill, size: 20),
-                label: const Text('Continue Learning', style: TextStyle(fontWeight: FontWeight.bold)),
-                onPressed: () => Navigator.pushNamed(context, '/courses'),
+              const SizedBox(height: 22),
+              const Text(
+                'Turn technical
+ideas into skills.',
+                style: TextStyle(color: Colors.white, fontSize: 34, height: 1.08, fontWeight: FontWeight.w900, letterSpacing: -0.7),
               ),
-
+              const SizedBox(height: 12),
+              const ConstrainedBox(
+                constraints: BoxConstraints(maxWidth: 580),
+                child: Text(
+                  'Learn engineering drawing and AutoCAD through focused video lessons built to help you understand the process, develop confidence and improve your practical skills.',
+                  style: TextStyle(color: Color(0xFFDCEAF8), fontSize: 15, height: 1.55),
+                ),
+              ),
+              const SizedBox(height: 22),
+              Wrap(
+                spacing: 12,
+                runSpacing: 10,
+                children: [
+                  FilledButton.icon(
+                    style: FilledButton.styleFrom(
+                      backgroundColor: const Color(0xFFFFD166),
+                      foregroundColor: const Color(0xFF10213D),
+                      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 15),
+                    ),
+                    onPressed: () => Navigator.pushNamed(context, '/courses'),
+                    icon: const Icon(Icons.play_arrow_rounded),
+                    label: const Text('Explore video lessons', style: TextStyle(fontWeight: FontWeight.w800)),
+                  ),
+                  OutlinedButton.icon(
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: Colors.white,
+                      side: const BorderSide(color: Colors.white70),
+                      padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 15),
+                    ),
+                    onPressed: () => Navigator.pushNamed(context, '/profile'),
+                    icon: Icon(isSubscribed ? Icons.verified_rounded : Icons.workspace_premium_outlined),
+                    label: Text(isSubscribed ? 'View your account' : 'Unlock full access'),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 20),
+              Wrap(
+                spacing: 18,
+                runSpacing: 10,
+                children: const [
+                  _HeroPoint(icon: Icons.ondemand_video, label: 'Video-based lessons'),
+                  _HeroPoint(icon: Icons.draw_outlined, label: 'Engineering drawing'),
+                  _HeroPoint(icon: Icons.computer, label: 'AutoCAD learning'),
+                ],
+              ),
             ],
           ),
         ],
@@ -291,109 +276,104 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
-  Widget _buildVideoCategoriesSection() {
-    return StreamBuilder<List<VideoModel>>(
-      stream: _firestoreService.getVideos(),
-      builder: (context, snapshot) {
-        final videos = VideoModel.uniqueByR2ObjectKey(
-          (snapshot.data ?? _firestoreService.getVideosSync()).where(
-            (video) => video.isPublished && video.r2ObjectKey.trim().isNotEmpty,
-          ),
-        );
-        final currentUser = _authService.currentUser;
-        final canViewVideos = _authService.isAdmin ||
-            (currentUser != null &&
-                _firestoreService.hasActiveSubscription(currentUser.uid));
-        if (!canViewVideos) {
-          return Card(
-            child: Padding(
-              padding: const EdgeInsets.all(20),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  const Text('Engineering Drawing Videos',
-                      style: TextStyle(fontWeight: FontWeight.bold, color: AppTheme.darkNavy)),
-                  const SizedBox(height: 8),
-                  const Text('AutoCAD Videos',
-                      style: TextStyle(fontWeight: FontWeight.bold, color: AppTheme.darkNavy)),
-                  const SizedBox(height: 12),
-                  const Text('Subscribe to unlock both video sections.',
-                      style: TextStyle(color: AppTheme.textMuted)),
-                  const SizedBox(height: 12),
-                  Align(
-                    alignment: Alignment.centerLeft,
-                    child: ElevatedButton(
-                      onPressed: () => Navigator.pushNamed(context, '/profile'),
-                      child: const Text('View Subscription'),
+  Widget _buildLearningBenefits() {
+    const items = [
+      (Icons.view_in_ar_outlined, 'Understand the drawing', 'Follow visual explanations of technical drawing concepts and methods.'),
+      (Icons.design_services_outlined, 'Build CAD confidence', 'Develop your AutoCAD knowledge through dedicated video lessons.'),
+      (Icons.play_circle_outline, 'Learn at your pace', 'Revisit lessons and move through the library when it suits you.'),
+    ];
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const Text('A clearer way to learn', style: TextStyle(fontSize: 22, fontWeight: FontWeight.w900, color: AppTheme.darkNavy)),
+        const SizedBox(height: 6),
+        const Text('Focused learning. Practical explanations. Skills you can keep building.', style: TextStyle(color: AppTheme.textMuted, height: 1.4)),
+        const SizedBox(height: 14),
+        LayoutBuilder(
+          builder: (context, constraints) {
+            final wide = constraints.maxWidth >= 720;
+            final cardWidth = wide ? (constraints.maxWidth - 24) / 3 : constraints.maxWidth;
+            return Wrap(
+              spacing: 12,
+              runSpacing: 12,
+              children: items.map((item) => SizedBox(
+                width: cardWidth,
+                child: Card(
+                  elevation: 0,
+                  color: Colors.white,
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16), side: const BorderSide(color: Color(0xFFE3EAF2))),
+                  child: Padding(
+                    padding: const EdgeInsets.all(18),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Container(
+                          padding: const EdgeInsets.all(11),
+                          decoration: BoxDecoration(color: AppTheme.accentCyan.withOpacity(0.13), borderRadius: BorderRadius.circular(12)),
+                          child: Icon(item.$1, color: AppTheme.primaryBlue, size: 25),
+                        ),
+                        const SizedBox(height: 14),
+                        Text(item.$2, style: const TextStyle(fontWeight: FontWeight.w800, color: AppTheme.darkNavy, fontSize: 15)),
+                        const SizedBox(height: 6),
+                        Text(item.$3, style: const TextStyle(color: AppTheme.textMuted, fontSize: 13, height: 1.45)),
+                      ],
                     ),
                   ),
-                ],
-              ),
-            ),
-          );
-        }
-        Widget category(String title, String key, IconData icon) {
-          final items = videos.where((video) {
-            final value = video.category.toLowerCase();
-            final isAutoCad = value.contains('autocad') || value.contains('auto cad');
-            return key == 'autocad' ? isAutoCad : !isAutoCad;
-          }).toList()
-            ..sort((a, b) {
-              final titleOrder = a.title.toLowerCase().compareTo(b.title.toLowerCase());
-              if (titleOrder != 0) return titleOrder;
-              return a.description.toLowerCase().compareTo(b.description.toLowerCase());
-            });
-          return Column(
+                ),
+              )).toList(),
+            );
+          },
+        ),
+      ],
+    );
+  }
+
+  Widget _buildSubscriptionCallout() {
+    final user = _authService.currentUser;
+    final isSubscribed = user?.role == 'admin' ||
+        (user != null && _firestoreService.hasActiveSubscription(user.uid));
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(22),
+      decoration: BoxDecoration(
+        color: const Color(0xFF10213D),
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: const Color(0xFF1E4778)),
+      ),
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final narrow = constraints.maxWidth < 600;
+          final copy = Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Row(
-                children: [
-                  Icon(icon, color: AppTheme.primaryBlue),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: Text(title, style: const TextStyle(
-                      fontSize: 18, fontWeight: FontWeight.bold, color: AppTheme.darkNavy,
-                    )),
-                  ),
-                ],
+              Text(
+                isSubscribed ? 'Your learning journey continues' : 'Ready to unlock the full video library?',
+                style: const TextStyle(color: Colors.white, fontSize: 20, fontWeight: FontWeight.w900),
               ),
-              const SizedBox(height: 10),
-              if (items.isEmpty)
-                const Padding(
-                  padding: EdgeInsets.symmetric(vertical: 12),
-                  child: Text('No videos published yet.', style: TextStyle(color: AppTheme.textMuted)),
-                )
-              else
-                ...items.take(3).map((video) => Card(
-                  margin: const EdgeInsets.only(bottom: 10),
-                  child: ListTile(
-                    leading: const Icon(Icons.play_circle_outline, color: AppTheme.primaryBlue),
-                    title: Text(video.title, maxLines: 2, overflow: TextOverflow.ellipsis),
-                    subtitle: Text(video.description, maxLines: 2, overflow: TextOverflow.ellipsis),
-                    onTap: () => Navigator.pushNamed(context, '/video-player', arguments: video),
-                  ),
-                )),
+              const SizedBox(height: 7),
+              Text(
+                isSubscribed
+                    ? 'Head to the video library and continue learning from where you left off.'
+                    : 'Choose a subscription option to access the Engineering Drawing and AutoCAD lessons.',
+                style: const TextStyle(color: Color(0xFFD4E0EF), fontSize: 13, height: 1.5),
+              ),
             ],
           );
-        }
-        return Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            category('Engineering Drawing Videos', 'drawing', Icons.architecture),
-            const SizedBox(height: 22),
-            category('AutoCAD Videos', 'autocad', Icons.computer),
-            const SizedBox(height: 8),
-            Align(
-              alignment: Alignment.centerRight,
-              child: TextButton.icon(
-                icon: const Icon(Icons.arrow_forward, size: 16),
-                label: const Text('Open Video Library'),
-                onPressed: () => Navigator.pushNamed(context, '/courses'),
-              ),
+          final action = FilledButton(
+            style: FilledButton.styleFrom(
+              backgroundColor: const Color(0xFFFFD166),
+              foregroundColor: const Color(0xFF10213D),
+              padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 14),
             ),
-          ],
-        );
-      },
+            onPressed: () => Navigator.pushNamed(context, isSubscribed ? '/courses' : '/profile'),
+            child: Text(isSubscribed ? 'Browse lessons' : 'View subscription options', style: const TextStyle(fontWeight: FontWeight.w800)),
+          );
+          if (narrow) {
+            return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [copy, const SizedBox(height: 16), action]);
+          }
+          return Row(children: [Expanded(child: copy), const SizedBox(width: 18), action]);
+        },
+      ),
     );
   }
 
@@ -524,4 +504,19 @@ class GridPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
+}
+class _HeroPoint extends StatelessWidget {
+  final IconData icon;
+  final String label;
+  const _HeroPoint({required this.icon, required this.label});
+
+  @override
+  Widget build(BuildContext context) => Row(
+    mainAxisSize: MainAxisSize.min,
+    children: [
+      Icon(icon, color: const Color(0xFFFFD166), size: 17),
+      const SizedBox(width: 7),
+      Text(label, style: const TextStyle(color: Colors.white70, fontSize: 12, fontWeight: FontWeight.w600)),
+    ],
+  );
 }
