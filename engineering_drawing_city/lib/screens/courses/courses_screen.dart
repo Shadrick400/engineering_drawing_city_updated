@@ -236,7 +236,7 @@ class _VideoCard extends StatelessWidget {
                 fit: StackFit.expand,
                 children: [
                   if (thumbnailUrl.startsWith('r2:thumbnails/'))
-                    R2ThumbnailImage(videoId: video.id)
+                    R2ThumbnailImage(videoId: video.id, version: video.updatedAt.microsecondsSinceEpoch)
                   else if (thumbnailUrl.isNotEmpty)
                     Image.network(
                       thumbnailUrl,
