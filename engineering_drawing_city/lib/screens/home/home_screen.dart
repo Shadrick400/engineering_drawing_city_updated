@@ -224,9 +224,9 @@ class _HomeScreenState extends State<HomeScreen> {
                 style: TextStyle(color: Colors.white, fontSize: 34, height: 1.08, fontWeight: FontWeight.w900, letterSpacing: -0.7),
               ),
               const SizedBox(height: 12),
-              const ConstrainedBox(
-                constraints: BoxConstraints(maxWidth: 580),
-                child: Text(
+              ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 580),
+                child: const Text(
                   'Learn engineering drawing and AutoCAD through focused video lessons built to help you understand the process, develop confidence and improve your practical skills.',
                   style: TextStyle(color: Color(0xFFDCEAF8), fontSize: 15, height: 1.55),
                 ),
