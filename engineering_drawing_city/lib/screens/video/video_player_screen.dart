@@ -312,6 +312,7 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen> {
     return R2VideoPlayer(
       key: ValueKey('r2-${_currentVideo.id}'),
       videoId: _currentVideo.id,
+      chapterTitle: _currentVideo.title,
       autoPlay: _autoPlayNext,
       onAutoPlayStarted: () {
         if (mounted && _autoPlayNext) {
