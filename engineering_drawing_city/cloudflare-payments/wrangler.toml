@@ -15,3 +15,6 @@ binding = "PAYMENTS"
 database_name = "edc-payments"
 database_id = "2b0e94ea-aa89-4ed9-a1da-ce6caa845033"
 migrations_dir = "migrations"
+
+[triggers]
+crons = ["*/5 * * * *"]
