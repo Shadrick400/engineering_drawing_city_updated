@@ -406,7 +406,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen>
                 width: 72,
                 height: 48,
                 child: v.thumbnailUrl.startsWith('r2:thumbnails/')
-                    ? R2ThumbnailImage(videoId: v.id)
+                    ? R2ThumbnailImage(videoId: v.id, version: v.updatedAt.microsecondsSinceEpoch)
                     : (v.thumbnailUrl.trim().isEmpty
                         ? const ColoredBox(color: AppTheme.darkNavy, child: Icon(Icons.play_circle_fill, color: Colors.white))
                         : Image.network(v.thumbnailUrl, fit: BoxFit.cover,
