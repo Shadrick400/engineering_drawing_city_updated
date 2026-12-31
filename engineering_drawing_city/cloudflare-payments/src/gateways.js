@@ -134,9 +134,9 @@ export function paymentMatchesConfirmation(payment, confirmation) {
   if (confirmation.amount !== 50 || confirmation.currency !== "ZMW") return false;
   if (confirmation.reference !== payment.providerReference) return false;
   const expectedNetwork = payment.provider === "AIRTEL" ? "AIRTEL" : "MTN";
-  if (confirmation.provider && !confirmation.provider.includes(expectedNetwork)) return false;
+  if (!confirmation.provider || !confirmation.provider.includes(expectedNetwork)) return false;
   const expectedPhone = String(payment.phone || "").replace(/[^0-9]/g, "");
   const actualPhone = String(confirmation.payer || "").replace(/[^0-9]/g, "");
-  if (expectedPhone && actualPhone && !actualPhone.endsWith(expectedPhone.slice(-9))) return false;
+  if (!expectedPhone || !actualPhone || !actualPhone.endsWith(expectedPhone.slice(-9))) return false;
   return true;
 }
