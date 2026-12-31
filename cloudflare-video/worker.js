@@ -533,9 +533,15 @@ function corsHeaders(request, env) {
     "Vary": "Origin",
   });
   const origin = request.headers.get("Origin");
-  const allowed = (env.ALLOWED_ORIGINS || "http://localhost:5000,http://127.0.0.1:5000,http://localhost:8080")
+  const allowed = (env.ALLOWED_ORIGINS || "")
     .split(",").map((value) => value.trim()).filter(Boolean);
-  if (origin && allowed.includes(origin)) headers.set("Access-Control-Allow-Origin", origin);
+  // Local development servers often bind to 0.0.0.0 but browsers use
+  // localhost, 127.0.0.1, or 0.0.0.0 with different ephemeral ports.
+  // CORS is not the access-control boundary: Firebase ID tokens and signed
+  // playback URLs still protect every private resource.
+  if (origin && (allowed.includes(origin) || isLocalDevelopmentOrigin(origin))) {
+    headers.set("Access-Control-Allow-Origin", origin);
+  }
   return headers;
 }
 
@@ -545,4 +551,14 @@ function json(data, status, cors, extraHeaders = {}) {
   headers.set("Cache-Control", "no-store");
   for (const [key, value] of Object.entries(extraHeaders)) headers.set(key, value);
   return new Response(JSON.stringify(data), { status, headers });
+}
+
+function isLocalDevelopmentOrigin(origin) {
+  try {
+    const url = new URL(origin);
+    return url.protocol === "http:" &&
+      ["localhost", "127.0.0.1", "0.0.0.0", "[::1]"].includes(url.hostname);
+  } catch (_) {
+    return false;
+  }
 }
