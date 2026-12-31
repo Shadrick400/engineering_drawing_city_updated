@@ -11,6 +11,8 @@ import 'package:engineering_drawing_city/theme/app_theme.dart';
 /// EDC-branded player for lessons stored in the private Cloudflare R2 bucket.
 class R2VideoPlayer extends StatefulWidget {
   final String videoId;
+  final bool autoPlay;
+  final VoidCallback? onAutoPlayStarted;
   final VoidCallback? onNextVideo;
   final VoidCallback? onCompleted;
   final String? nextVideoTitle;
@@ -18,6 +20,8 @@ class R2VideoPlayer extends StatefulWidget {
   const R2VideoPlayer({
     super.key,
     required this.videoId,
+    this.autoPlay = false,
+    this.onAutoPlayStarted,
     this.onNextVideo,
     this.onCompleted,
     this.nextVideoTitle,
@@ -106,6 +110,16 @@ class _R2VideoPlayerState extends State<R2VideoPlayer> {
       if (previous != null) {
         previous.removeListener(_onVideoChanged);
         await previous.dispose();
+      }
+      if (widget.autoPlay && mounted) {
+        try {
+          await next.play();
+          widget.onAutoPlayStarted?.call();
+          _scheduleHide();
+        } catch (_) {
+          // Browser autoplay policies may require one tap; controls remain visible.
+          if (mounted) setState(() => _showControls = true);
+        }
       }
     } catch (error) {
       if (next != null) await next.dispose();
