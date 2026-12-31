@@ -167,8 +167,7 @@ class _HomeScreenState extends State<HomeScreen> {
               children: [
                 _buildHeroBanner(),
                 const SizedBox(height: 28),
-                _buildFeaturedLessonsSection(),
-                const SizedBox(height: 32),
+                const SizedBox(height: 12),
                 _buildVideoCategoriesSection(),
                 const SizedBox(height: 32),
                 _buildAITutorCallout(),
@@ -293,221 +292,15 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
-  Widget _buildFeaturedLessonsSection() {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-          children: [
-            const Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    'Featured Video Lessons',
-                    style: TextStyle(
-                      fontSize: 18,
-                      fontWeight: FontWeight.bold,
-                      color: AppTheme.darkNavy,
-                    ),
-                  ),
-                  Text(
-                    'Core curriculum videos with worked engineering problems',
-                    style: TextStyle(fontSize: 12, color: AppTheme.textMuted),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(width: 8),
-            TextButton(
-              onPressed: () => Navigator.pushNamed(context, '/courses'),
-              child: const Text('View All'),
-            ),
-          ],
-        ),
-        const SizedBox(height: 16),
-        StreamBuilder<List<VideoModel>>(
-          stream: _firestoreService.getVideos(),
-          builder: (context, snapshot) {
-            final videos = (snapshot.data ?? _firestoreService.getVideosSync())
-                .where((video) => video.isPublished && video.r2ObjectKey.trim().isNotEmpty)
-                .toList();
-            if (videos.isEmpty) {
-              return const Center(child: Text('No videos available'));
-            }
-
-            return SizedBox(
-              height: 240,
-              child: ListView.builder(
-                scrollDirection: Axis.horizontal,
-                itemCount: videos.length > 6 ? 6 : videos.length,
-                itemBuilder: (context, index) {
-                  final video = videos[index];
-                  return _buildVideoCard(video);
-                },
-              ),
-            );
-          },
-        ),
-      ],
-    );
-  }
-
-  Widget _buildVideoCard(VideoModel video) {
-    return Container(
-      width: 260,
-      margin: const EdgeInsets.only(right: 18, bottom: 6),
-      child: Card(
-        clipBehavior: Clip.antiAlias,
-        elevation: 3,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-        child: InkWell(
-          onTap: () {
-            Navigator.pushNamed(
-              context,
-              '/video-player',
-              arguments: video,
-            );
-          },
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              // Video Thumbnail Area
-              Container(
-                height: 125,
-                width: double.infinity,
-                decoration: const BoxDecoration(
-                  gradient: LinearGradient(
-                    colors: [AppTheme.primaryBlue, AppTheme.darkNavy],
-                    begin: Alignment.topLeft,
-                    end: Alignment.bottomRight,
-                  ),
-                ),
-                child: Stack(
-                  alignment: Alignment.center,
-                  children: [
-                    Positioned.fill(
-                      child: _lessonThumbnail(video),
-                    ),
-                    Positioned.fill(
-                      child: Opacity(
-                        opacity: 0.12,
-                        child: CustomPaint(painter: GridPainter()),
-                      ),
-                    ),
-                    Container(
-                      padding: const EdgeInsets.all(12),
-                      decoration: BoxDecoration(
-                        color: Colors.white.withOpacity(0.92),
-                        shape: BoxShape.circle,
-                        boxShadow: [
-                          BoxShadow(
-                            color: Colors.black.withOpacity(0.3),
-                            blurRadius: 10,
-                          ),
-                        ],
-                      ),
-                      child: const Icon(
-                        Icons.play_arrow_rounded,
-                        size: 32,
-                        color: AppTheme.primaryBlue,
-                      ),
-                    ),
-                    Positioned(
-                      bottom: 8,
-                      right: 8,
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                        decoration: BoxDecoration(
-                          color: Colors.black87,
-                          borderRadius: BorderRadius.circular(4),
-                        ),
-                        child: const Row(
-                          children: [
-                            Icon(Icons.ondemand_video, size: 10, color: Colors.white),
-                            SizedBox(width: 4),
-                            Text(
-                              'HD VIDEO',
-                              style: TextStyle(
-                                color: Colors.white,
-                                fontSize: 9,
-                                fontWeight: FontWeight.bold,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              // Card Details
-              Padding(
-                padding: const EdgeInsets.all(12.0),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      video.title,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        fontSize: 13,
-                        fontWeight: FontWeight.bold,
-                        color: AppTheme.darkNavy,
-                        height: 1.25,
-                      ),
-                    ),
-                    const SizedBox(height: 6),
-                    Text(
-                      video.description,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        fontSize: 11,
-                        color: AppTheme.textMuted,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-
-  Widget _lessonThumbnail(VideoModel video) {
-    final url = video.thumbnailUrl.trim();
-    if (url.isEmpty || url.startsWith('r2:')) {
-      return R2ThumbnailImage(
-        videoId: video.id,
-        title: video.title,
-        category: video.category,
-      );
-    }
-    return Image.network(
-      url,
-      fit: BoxFit.cover,
-      errorBuilder: (_, __, ___) => R2ThumbnailImage(
-        videoId: video.id,
-        title: video.title,
-        category: video.category,
-      ),
-    );
-  }
-
   Widget _buildVideoCategoriesSection() {
     return StreamBuilder<List<VideoModel>>(
       stream: _firestoreService.getVideos(),
       builder: (context, snapshot) {
-        final videos = (snapshot.data ?? _firestoreService.getVideosSync())
-                .where((video) => video.isPublished && video.r2ObjectKey.trim().isNotEmpty)
-                .toList();
+        final videos = VideoModel.uniqueByR2ObjectKey(
+          (snapshot.data ?? _firestoreService.getVideosSync()).where(
+            (video) => video.isPublished && video.r2ObjectKey.trim().isNotEmpty,
+          ),
+        );
         final currentUser = _authService.currentUser;
         final canViewVideos = _authService.isAdmin ||
             (currentUser != null &&
